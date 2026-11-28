@@ -27,6 +27,9 @@ function PermitPlanning() {
   const [notification, setNotification] = useState(null);
   const [isAnimating, setIsAnimating] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [progressPermit, setProgressPermit] = useState(null);
+  const [progressValue, setProgressValue] = useState('New Permit');
+  const [savingProgress, setSavingProgress] = useState(false);
 
   useEffect(() => {
     fetchPermits();
@@ -240,11 +243,73 @@ function PermitPlanning() {
 
   const canEditPermit = (permit) => {
     if (!currentUser || !permit) return false;
+    if (permit.workProgress === 'Completed') return false;
     if (currentUser.role === 'ADMIN') return true;
     if (currentUser.role === 'PTWC' && permit.status === 'PENDING_PTWC') return true;
     return Number(permit.userId) === Number(currentUser.id)
       && permit.status === 'DRAFT'
       && ['PTWC', 'PA'].includes(currentUser.role);
+  };
+
+  const canEditWorkProgress = (permit) => {
+    if (!currentUser || !permit) return false;
+    if (!['PTWC', 'ADMIN'].includes(currentUser.role)) return false;
+    if (permit.workProgress === 'Completed') return false;
+    const inactiveStatuses = ['DRAFT', 'REJECTED_BY_AA', 'REJECTED_BY_SC', 'CANCELLED', 'EXPIRED'];
+    if (currentUser.role !== 'ADMIN' && inactiveStatuses.includes(permit.status)) return false;
+    return true;
+  };
+
+  const handleOpenProgressModal = (permit) => {
+    setProgressPermit(permit);
+    setProgressValue(permit.workProgress || 'New Permit');
+  };
+
+  const handleSaveWorkProgress = async (e) => {
+    e.preventDefault();
+    if (!progressPermit || !currentUser?.id) return;
+    setSavingProgress(true);
+    try {
+      const response = await fetch(`/api/permit-planning/${progressPermit.id}/work-progress`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          workProgress: progressValue,
+        }),
+      });
+      const result = await response.json();
+      if (!result.success) {
+        showNotification(result.message || 'Gagal memperbarui work progress', 'error');
+        return;
+      }
+      setPermits((prev) => prev.map((p) => (p.id === result.data.id ? { ...p, workProgress: result.data.workProgress } : p)));
+      if (selectedPermit?.id === result.data.id) {
+        setSelectedPermit((prev) => ({ ...prev, workProgress: result.data.workProgress }));
+      }
+      showNotification(`Work progress diperbarui ke "${result.data.workProgress}"`, 'success');
+      setProgressPermit(null);
+    } catch (error) {
+      console.error('Error updating work progress:', error);
+      showNotification('Terjadi kesalahan saat menyimpan work progress', 'error');
+    } finally {
+      setSavingProgress(false);
+    }
+  };
+
+  const getWorkProgressBadge = (workProgress) => {
+    if (!workProgress) return null;
+    const styles = {
+      'New Permit': 'bg-blue-100 text-blue-800 border-blue-200',
+      'In Progress': 'bg-amber-100 text-amber-800 border-amber-200',
+      'Suspend': 'bg-red-100 text-red-800 border-red-200',
+      'Completed': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    };
+    return (
+      <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${styles[workProgress] || 'bg-gray-100 text-gray-700 border-gray-200'}`}>
+        {workProgress}
+      </span>
+    );
   };
 
   const canDeletePermit = (permit) => currentUser?.role === 'ADMIN'
@@ -479,7 +544,15 @@ function PermitPlanning() {
                        
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {getStatusBadge(permit.status)}
+                        <div className="flex flex-col items-start gap-1">
+                          {getStatusBadge(permit.status)}
+                          {permit.workProgress && (
+                            <div className="flex items-center gap-1 text-xs text-gray-500">
+                              <span>Progress:</span>
+                              {getWorkProgressBadge(permit.workProgress)}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center space-x-2">
@@ -495,6 +568,19 @@ function PermitPlanning() {
                             </svg>
                           </button>
                           
+                          {/* Edit Work Progress Button (PTWC) */}
+                          {canEditWorkProgress(permit) && (
+                            <button
+                              onClick={() => handleOpenProgressModal(permit)}
+                              className="p-2 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg transition-colors duration-200"
+                              title="Update Work Progress"
+                            >
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                              </svg>
+                            </button>
+                          )}
+
                           {/* Edit Button */}
                           {canEditPermit(permit) && (
                             <button
@@ -1017,6 +1103,65 @@ function PermitPlanning() {
           </div>
         )}
       </ConfirmModal>
+
+      {/* Edit Work Progress Modal (PTWC) */}
+      {progressPermit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-bold text-quaternary">Update Work Progress</h3>
+              <button
+                type="button"
+                onClick={() => setProgressPermit(null)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="mb-4 rounded-lg bg-gray-50 p-3 text-sm">
+              <p className="font-semibold text-gray-900">{progressPermit.permitNumber || 'Pending PTWC Assignment'}</p>
+              <p className="text-gray-600 line-clamp-2">{progressPermit.workDescription}</p>
+            </div>
+            <form onSubmit={handleSaveWorkProgress} className="space-y-4">
+              <div>
+                <label className="mb-2 block text-sm font-medium text-quaternary">
+                  Work Progress
+                </label>
+                <select
+                  value={progressValue}
+                  onChange={(e) => setProgressValue(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="New Permit">New Permit</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Suspend">Suspend</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+              {progressValue === 'Completed' && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  Perhatian: Setelah progress diubah menjadi <strong>Completed</strong>, permit ini tidak dapat diedit lagi.
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setProgressPermit(null)}
+                  disabled={savingProgress}
+                >
+                  Batal
+                </Button>
+                <Button type="submit" disabled={savingProgress}>
+                  {savingProgress ? 'Menyimpan...' : 'Simpan Progress'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Notification Toast */}
       <NotificationToast

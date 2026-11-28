@@ -82,6 +82,13 @@ export async function PUT(request, { params }) {
       return Response.json({ success: false, message: 'User not found' }, { status: 404 });
     }
 
+    if (existingPermit.workProgress === 'Completed') {
+      return Response.json({
+        success: false,
+        message: 'Permit dengan work progress Completed tidak dapat diedit lagi'
+      }, { status: 403 });
+    }
+
     const ownsPermit = existingPermit.userId === userId;
     const canEditOwnDraft = ownsPermit && existingPermit.status === 'DRAFT'
       && ['PA', 'PTWC'].includes(user.role);

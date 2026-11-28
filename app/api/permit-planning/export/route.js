@@ -11,9 +11,9 @@ const WORK_TYPE_NAMES = {
 const STATUS_LABELS = {
   DRAFT: 'Draft',
   SUBMITTED: 'Submitted',
-  PENDING_PTWC: 'Pending PTWC',
-  PENDING_AA_APPROVAL: 'Pending AA',
-  PENDING_SC_APPROVAL: 'Pending SC',
+  PENDING_PTWC: 'Pending PTWC Review',
+  PENDING_AA_APPROVAL: 'Pending AA Approval',
+  PENDING_SC_APPROVAL: 'Pending SC Approval',
   AA_APPROVED: 'AA Approved',
   FULLY_APPROVED: 'Fully Approved',
   ACTIVE: 'Active',
@@ -21,18 +21,19 @@ const STATUS_LABELS = {
   REJECTED_BY_SC: 'Rejected by SC',
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
 };
 
 // New time slots: Day (4 slots) + Night (4 slots)
 const TIME_SLOTS = [
-  { label: '06-09', col: 14, start: 6,  end: 9,  night: false },
-  { label: '09-12', col: 15, start: 9,  end: 12, night: false },
-  { label: '12-15', col: 16, start: 12, end: 15, night: false },
-  { label: '15-18', col: 17, start: 15, end: 18, night: false },
-  { label: '18-21', col: 18, start: 18, end: 21, night: true  },
-  { label: '21-00', col: 19, start: 21, end: 24, night: true  },
-  { label: '00-03', col: 20, start: 0,  end: 3,  night: true  },
-  { label: '03-06', col: 21, start: 3,  end: 6,  night: true  },
+  { label: '06-09', col: 15, start: 6,  end: 9,  night: false },
+  { label: '09-12', col: 16, start: 9,  end: 12, night: false },
+  { label: '12-15', col: 17, start: 12, end: 15, night: false },
+  { label: '15-18', col: 18, start: 15, end: 18, night: false },
+  { label: '18-21', col: 19, start: 18, end: 21, night: true  },
+  { label: '21-00', col: 20, start: 21, end: 24, night: true  },
+  { label: '00-03', col: 21, start: 0,  end: 3,  night: true  },
+  { label: '03-06', col: 22, start: 3,  end: 6,  night: true  },
 ];
 
 function parseDocs(relatedDocuments) {
@@ -148,33 +149,34 @@ function mergeHeader(ws, c1, r1, c2, r2, text, extraStyle = {}) {
 }
 
 function buildSheet(ws, date, permits, exportDate = new Date()) {
-  // ── Column layout (38 columns) ───────────────────────────────────────────────
+  // ── Column layout (39 columns) ───────────────────────────────────────────────
   // A(1):  No.
   // B(2):  DATE (start date)
   // C(3):  WORK DURATIONS
   // D(4):  PERMIT END DATE
-  // E(5):  TASK DESCRIPTION
-  // F(6):  STEP OF JOB
-  // G(7):  LOCATION (area)
-  // H(8):  AREA (zone/facility)
-  // I(9):  NEW PTW?
-  // J(10): RE-ISSUED PTW?
-  // K(11): RE-ISSUED EXTENSION PTW?
-  // L(12): WORK PROGRESS
-  // M(13): DISPENSASI
-  // N-U(14-21): PTW TYPE & TIME FRAME (Day: 06-09,09-12,12-15,15-18 | Night: 18-21,21-00,00-03,03-06)
-  // V(22): spacer
-  // W-AC(23-29): PERMIT PACK AVAILABILITY (Izin Kerja, CSEP, RA, JSA, ICC, Prosedur Pekerjaan, OTHER)
-  // AD(30): spacer
-  // AE(31): SIMOPs? (Y/N)
-  // AF(32): If YES, identify related task
-  // AG(33): COMPATIBLE? (Y/N)
-  // AH(34): spacer
-  // AI(35): PA (nama)
-  // AJ(36): AA (nama)
-  // AK(37): AAA (nama)
-  // AL(38): SC / Site Controller (nama)
-  const lastCol = 38;
+  // E(5):  STATUS PROGRES PERMIT
+  // F(6):  WORK DESCRIPTION
+  // G(7):  STEP OF JOB
+  // H(8):  LOCATION (area)
+  // I(9):  AREA (zone/facility)
+  // J(10): NEW PTW?
+  // K(11): RE-ISSUED PTW?
+  // L(12): RE-ISSUED EXTENSION PTW?
+  // M(13): WORK PROGRESS
+  // N(14): DISPENSASI
+  // O-V(15-22): PTW TYPE & TIME FRAME (Day: 06-09..15-18 | Night: 18-21..03-06)
+  // W(23): spacer
+  // X-AD(24-30): PERMIT PACK AVAILABILITY (Izin Kerja, CSEP, RA, JSA, ICC, Prosedur Pekerjaan, OTHER)
+  // AE(31): spacer
+  // AF(32): SIMOPs? (Y/N)
+  // AG(33): If YES, identify related task
+  // AH(34): COMPATIBLE? (Y/N)
+  // AI(35): spacer
+  // AJ(36): PA (nama)
+  // AK(37): AA (nama)
+  // AL(38): AAA (nama)
+  // AM(39): SC / Site Controller (nama)
+  const lastCol = 39;
 
   // ── Column widths ────────────────────────────────────────────────────────────
   ws.columns = [
@@ -182,40 +184,41 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
     { width: 10 }, // B  DATE
     { width: 12 }, // C  WORK DURATIONS
     { width: 12 }, // D  PERMIT END DATE
-    { width: 38 }, // E  TASK DESCRIPTION
-    { width: 35 }, // F  STEP OF JOB
-    { width: 10 }, // G  LOCATION
-    { width: 7  }, // H  AREA
-    { width: 8  }, // I  NEW PTW?
-    { width: 10 }, // J  RE-ISSUED PTW?
-    { width: 14 }, // K  RE-ISSUED EXTENSION
-    { width: 14 }, // L  WORK PROGRESS
-    { width: 20 }, // M  DISPENSASI
-    { width: 7  }, // N  06-09
-    { width: 7  }, // O  09-12
-    { width: 7  }, // P  12-15
-    { width: 7  }, // Q  15-18
-    { width: 7  }, // R  18-21
-    { width: 7  }, // S  21-00
-    { width: 7  }, // T  00-03
-    { width: 7  }, // U  03-06
-    { width: 2  }, // V  spacer
-    { width: 20 }, // W  Izin Kerja
-    { width: 10 }, // X  CSEP
-    { width: 20 }, // Y  RA
-    { width: 20 }, // Z  JSA
-    { width: 20 }, // AA ICC
-    { width: 25 }, // AB Prosedur Pekerjaan
-    { width: 20 }, // AC OTHER
-    { width: 2  }, // AD spacer
-    { width: 12 }, // AE SIMOPs?
-    { width: 20 }, // AF If YES
-    { width: 12 }, // AG COMPATIBLE?
-    { width: 2  }, // AH spacer
-    { width: 15 }, // AI PA
-    { width: 15 }, // AJ AA
-    { width: 15 }, // AK AAA
-    { width: 15 }, // AL SC (Site Controller)
+    { width: 18 }, // E  STATUS PROGRES PERMIT
+    { width: 38 }, // F  WORK DESCRIPTION
+    { width: 35 }, // G  STEP OF JOB
+    { width: 14 }, // H  LOCATION
+    { width: 7  }, // I  AREA
+    { width: 8  }, // J  NEW PTW?
+    { width: 10 }, // K  RE-ISSUED PTW?
+    { width: 14 }, // L  RE-ISSUED EXTENSION
+    { width: 16 }, // M  WORK PROGRESS
+    { width: 20 }, // N  DISPENSASI
+    { width: 7  }, // O  06-09
+    { width: 7  }, // P  09-12
+    { width: 7  }, // Q  12-15
+    { width: 7  }, // R  15-18
+    { width: 7  }, // S  18-21
+    { width: 7  }, // T  21-00
+    { width: 7  }, // U  00-03
+    { width: 7  }, // V  03-06
+    { width: 2  }, // W  spacer
+    { width: 20 }, // X  Izin Kerja
+    { width: 10 }, // Y  CSEP
+    { width: 20 }, // Z  RA
+    { width: 20 }, // AA JSA
+    { width: 20 }, // AB ICC
+    { width: 25 }, // AC Prosedur Pekerjaan
+    { width: 20 }, // AD OTHER
+    { width: 2  }, // AE spacer
+    { width: 12 }, // AF SIMOPs?
+    { width: 20 }, // AG If YES
+    { width: 12 }, // AH COMPATIBLE?
+    { width: 2  }, // AI spacer
+    { width: 15 }, // AJ PA
+    { width: 15 }, // AK AA
+    { width: 15 }, // AL AAA
+    { width: 15 }, // AM SC (Site Controller)
   ];
 
   // ── Row 1-2: Title ───────────────────────────────────────────────────────────
@@ -231,7 +234,7 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
   ws.mergeCells(3, 1, 3, 5);
   ws.getCell(3, 1).value = `DATE: ${formatHeaderDate(exportDate)}`;
   ws.getCell(3, 1).font = { bold: true, size: 10 };
-  ws.mergeCells(3, 6, 3, 13);
+  ws.mergeCells(3, 6, 3, 14);
   ws.getCell(3, 6).value = 'SC : Site Controller';
   ws.getCell(3, 6).font = { bold: true, size: 10 };
   ws.getRow(3).height = 18;
@@ -241,44 +244,45 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
   mergeHeader(ws, 2,  4, 2,  6, 'DATE');
   mergeHeader(ws, 3,  4, 3,  6, 'WORK DURATIONS');
   mergeHeader(ws, 4,  4, 4,  6, 'PERMIT END DATE');
-  mergeHeader(ws, 5,  4, 5,  6, 'WORK DESCRIPTION');
-  mergeHeader(ws, 6,  4, 6,  6, 'STEP OF JOB');
-  mergeHeader(ws, 7,  4, 7,  6, 'LOCATION\n(ORF, East, West, LSB)');
-  mergeHeader(ws, 8,  4, 8,  6, 'AREA');
-  mergeHeader(ws, 9,  4, 13, 4, 'REMARKS');
-  mergeHeader(ws, 14, 4, 21, 4, 'PTW TYPE & TIME FRAME');
-  mergeHeader(ws, 22, 4, 22, 6, ''); // spacer
-  mergeHeader(ws, 23, 4, 29, 4, 'PERMIT PACK AVAILABILITY\n(To be reviewed & approved by SC)');
-  mergeHeader(ws, 30, 4, 30, 6, ''); // spacer
-  mergeHeader(ws, 31, 4, 31, 6, 'SIMOPs? (Y/N)');
-  mergeHeader(ws, 32, 4, 32, 6, 'If YES, identify related task');
-  mergeHeader(ws, 33, 4, 33, 6, 'COMPATIBLE? (Y/N)');
-  mergeHeader(ws, 34, 4, 34, 6, ''); // spacer
-  mergeHeader(ws, 35, 4, 38, 4, 'Nama');
+  mergeHeader(ws, 5,  4, 5,  6, 'STATUS\nPROGRES\nPERMIT');
+  mergeHeader(ws, 6,  4, 6,  6, 'WORK DESCRIPTION');
+  mergeHeader(ws, 7,  4, 7,  6, 'STEP OF JOB');
+  mergeHeader(ws, 8,  4, 8,  6, 'LOCATION\n(ORF, East, West, LSB)');
+  mergeHeader(ws, 9,  4, 9,  6, 'AREA');
+  mergeHeader(ws, 10, 4, 14, 4, 'REMARKS');
+  mergeHeader(ws, 15, 4, 22, 4, 'PTW TYPE & TIME FRAME');
+  mergeHeader(ws, 23, 4, 23, 6, ''); // spacer
+  mergeHeader(ws, 24, 4, 30, 4, 'PERMIT PACK AVAILABILITY\n(To be reviewed & approved by SC)');
+  mergeHeader(ws, 31, 4, 31, 6, ''); // spacer
+  mergeHeader(ws, 32, 4, 32, 6, 'SIMOPs? (Y/N)');
+  mergeHeader(ws, 33, 4, 33, 6, 'If YES, identify related task');
+  mergeHeader(ws, 34, 4, 34, 6, 'COMPATIBLE? (Y/N)');
+  mergeHeader(ws, 35, 4, 35, 6, ''); // spacer
+  mergeHeader(ws, 36, 4, 39, 4, 'Nama');
   ws.getRow(4).height = 36;
 
   // ── Row 5-6: Header level 2 & 3 (merged 5..6 for columns without time slots) ─
-  mergeHeader(ws, 9,  5, 9,  6, 'NEW PTW?');
-  mergeHeader(ws, 10, 5, 10, 6, 'RE-ISSUED PTW?');
-  mergeHeader(ws, 11, 5, 11, 6, 'RE-ISSUED EXTENSION PTW?');
-  mergeHeader(ws, 12, 5, 12, 6, 'WORK\nPROGRESS');
-  mergeHeader(ws, 13, 5, 13, 6, 'DISPENSASI (INHIBIT, DEFEATED, DOWNGRADED)? (Y/N)');
-  mergeHeader(ws, 14, 5, 17, 5, 'Day');
-  mergeHeader(ws, 18, 5, 21, 5, 'Night');
-  mergeHeader(ws, 23, 5, 23, 6, 'Izin Kerja');
-  mergeHeader(ws, 24, 5, 24, 6, 'CSEP');
-  mergeHeader(ws, 25, 5, 25, 6, 'RA');
-  mergeHeader(ws, 26, 5, 26, 6, 'JSA');
-  mergeHeader(ws, 27, 5, 27, 6, 'ICC');
-  mergeHeader(ws, 28, 5, 28, 6, 'Prosedur Pekerjaan');
-  mergeHeader(ws, 29, 5, 29, 6, 'OTHER');
-  mergeHeader(ws, 35, 5, 35, 6, 'PA');
-  mergeHeader(ws, 36, 5, 36, 6, 'AA');
-  mergeHeader(ws, 37, 5, 37, 6, 'AAA');
-  mergeHeader(ws, 38, 5, 38, 6, 'SC');
+  mergeHeader(ws, 10, 5, 10, 6, 'NEW PTW?');
+  mergeHeader(ws, 11, 5, 11, 6, 'RE-ISSUED PTW?');
+  mergeHeader(ws, 12, 5, 12, 6, 'RE-ISSUED EXTENSION PTW?');
+  mergeHeader(ws, 13, 5, 13, 6, 'WORK\nPROGRESS');
+  mergeHeader(ws, 14, 5, 14, 6, 'DISPENSASI (INHIBIT, DEFEATED, DOWNGRADED)? (Y/N)');
+  mergeHeader(ws, 15, 5, 18, 5, 'Day');
+  mergeHeader(ws, 19, 5, 22, 5, 'Night');
+  mergeHeader(ws, 24, 5, 24, 6, 'Izin Kerja');
+  mergeHeader(ws, 25, 5, 25, 6, 'CSEP');
+  mergeHeader(ws, 26, 5, 26, 6, 'RA');
+  mergeHeader(ws, 27, 5, 27, 6, 'JSA');
+  mergeHeader(ws, 28, 5, 28, 6, 'ICC');
+  mergeHeader(ws, 29, 5, 29, 6, 'Prosedur Pekerjaan');
+  mergeHeader(ws, 30, 5, 30, 6, 'OTHER');
+  mergeHeader(ws, 36, 5, 36, 6, 'PA');
+  mergeHeader(ws, 37, 5, 37, 6, 'AA');
+  mergeHeader(ws, 38, 5, 38, 6, 'AAA');
+  mergeHeader(ws, 39, 5, 39, 6, 'SC');
   ws.getRow(5).height = 28;
 
-  // ── Row 6: Time-slot sub-headers (only cols 14..21) ──────────────────────────
+  // ── Row 6: Time-slot sub-headers (only cols 15..22) ──────────────────────────
   for (const slot of TIME_SLOTS) {
     mergeHeader(ws, slot.col, 6, slot.col, 6, slot.label);
   }
@@ -341,33 +345,34 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
       2:  startDateStr,
       3:  durationStr,
       4:  endDateStr,
-      5:  permit.workDescription || '',
-      6:  '', // STEP OF JOB — not stored in system, left blank for manual entry
-      7:  location,
-      8:  area,
-      9:  '',  // NEW PTW? — blank for manual
-      10: '',  // RE-ISSUED PTW?
-      11: '',  // RE-ISSUED EXTENSION
-      12: STATUS_LABELS[permit.status] || permit.status || '',
-      13: docs.dispensasi?.checked ? 'Y' : '',
-      // cols 14-21: time slots (filled below)
-      22: '',
-      23: izinKerja,
-      24: csepNum,
-      25: raNum,
-      26: jsaNum,
-      27: iccNum,
-      28: workProcedureNum,
-      29: otherDocs,
-      30: '',
-      31: 'NO',  // SIMOPs default
-      32: '',
-      33: 'N/A', // COMPATIBLE default
-      34: '',
-      35: permit.performingAuthority || '',
-      36: permit.areaAuthority || '',
-      37: '',  // AAA — not stored in system
-      38: permit.siteControllerName || '',
+      5:  STATUS_LABELS[permit.status] || permit.status || '',
+      6:  permit.workDescription || '',
+      7:  '', // STEP OF JOB — not stored in system, left blank for manual entry
+      8:  location,
+      9:  area,
+      10: '',  // NEW PTW? — blank for manual
+      11: '',  // RE-ISSUED PTW?
+      12: '',  // RE-ISSUED EXTENSION
+      13: permit.workProgress || '',
+      14: docs.dispensasi?.checked ? 'Y' : '',
+      // cols 15-22: time slots (filled below)
+      23: '',
+      24: izinKerja,
+      25: csepNum,
+      26: raNum,
+      27: jsaNum,
+      28: iccNum,
+      29: workProcedureNum,
+      30: otherDocs,
+      31: '',
+      32: 'NO',  // SIMOPs default
+      33: '',
+      34: 'N/A', // COMPATIBLE default
+      35: '',
+      36: permit.performingAuthority || '',
+      37: permit.areaAuthority || '',
+      38: '',  // AAA — not stored in system
+      39: permit.siteControllerName || '',
     };
 
     // Fill time slot columns
@@ -379,7 +384,7 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
     for (let col = 1; col <= lastCol; col++) {
       const cell = ws.getCell(row, col);
       cell.value = values[col] ?? '';
-      const isCenterCol = col === 1 || (col >= 9 && col <= 22) || col === 30 || col === 31 || col === 33 || col === 34;
+      const isCenterCol = col === 1 || col === 5 || (col >= 10 && col <= 23) || col === 31 || col === 32 || col === 34 || col === 35;
       Object.assign(cell, {
         font: DATA_STYLE.font,
         border: DATA_STYLE.border,
@@ -418,33 +423,33 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
     { key: 'CSE', match: (p) => isChecked(parseDocs(p.relatedDocuments), 'confineSpace', 'csep'), label: 'Confined Space (CSE)' },
   ];
 
-  ws.getCell(row, 5).value = 'Type PTW';
-  ws.getCell(row, 5).font = { bold: true, size: 10 };
-  ws.getCell(row, 5).alignment = { horizontal: 'center' };
-  ws.getCell(row, 14).value = 'OPEN';
-  ws.getCell(row, 14).font = { bold: true, size: 10 };
-  ws.getCell(row, 14).alignment = { horizontal: 'center' };
-  ws.getCell(row, 15).value = 'SUSPEND';
+  ws.getCell(row, 6).value = 'Type PTW';
+  ws.getCell(row, 6).font = { bold: true, size: 10 };
+  ws.getCell(row, 6).alignment = { horizontal: 'center' };
+  ws.getCell(row, 15).value = 'OPEN';
   ws.getCell(row, 15).font = { bold: true, size: 10 };
   ws.getCell(row, 15).alignment = { horizontal: 'center' };
+  ws.getCell(row, 16).value = 'SUSPEND';
+  ws.getCell(row, 16).font = { bold: true, size: 10 };
+  ws.getCell(row, 16).alignment = { horizontal: 'center' };
   row++;
 
   let total = 0;
   for (const t of summaryTypes) {
     const count = permits.filter(t.match).length;
     total += t.key === 'CSE' ? 0 : count;
-    ws.getCell(row, 5).value = `${t.key} - ${t.label}`;
-    ws.getCell(row, 5).font = { size: 10 };
-    ws.getCell(row, 14).value = count;
-    ws.getCell(row, 14).font = { size: 10 };
-    ws.getCell(row, 14).alignment = { horizontal: 'center' };
+    ws.getCell(row, 6).value = `${t.key} - ${t.label}`;
+    ws.getCell(row, 6).font = { size: 10 };
+    ws.getCell(row, 15).value = count;
+    ws.getCell(row, 15).font = { size: 10 };
+    ws.getCell(row, 15).alignment = { horizontal: 'center' };
     row++;
   }
-  ws.getCell(row, 5).value = 'Total';
-  ws.getCell(row, 5).font = { bold: true, size: 10 };
-  ws.getCell(row, 14).value = total;
-  ws.getCell(row, 14).font = { bold: true, size: 10 };
-  ws.getCell(row, 14).alignment = { horizontal: 'center' };
+  ws.getCell(row, 6).value = 'Total';
+  ws.getCell(row, 6).font = { bold: true, size: 10 };
+  ws.getCell(row, 15).value = total;
+  ws.getCell(row, 15).font = { bold: true, size: 10 };
+  ws.getCell(row, 15).alignment = { horizontal: 'center' };
 }
 
 // GET - Export permit planning to Excel (WORK PLANNING & SCHEDULING FORM layout)

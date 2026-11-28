@@ -96,6 +96,7 @@ model PermitPlanning {
   
   // Status
   status           PermitStatus @default(DRAFT)
+  workProgress     String?      @map("work_progress") @db.VarChar(100)
   
   // Approval tracking
   aaApprovedBy     Int?      @map("aa_approved_by")
