@@ -317,9 +317,13 @@ function PermitPlanning() {
       && permit?.status === 'DRAFT'
       && ['PTWC', 'PA'].includes(currentUser?.role));
 
-  const canPrintPermit = (permit) => currentUser?.role === 'PA'
-    && Number(permit?.userId) === Number(currentUser.id)
-    && ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(permit.status);
+  const canPrintPermit = (permit) => {
+    if (!currentUser || !permit) return false;
+    if (!['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(permit.status)) return false;
+    if (['ADMIN', 'PTWC'].includes(currentUser.role)) return true;
+    return currentUser.role === 'PA'
+      && Number(permit.userId) === Number(currentUser.id);
+  };
 
 
   return (
@@ -567,6 +571,19 @@ function PermitPlanning() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                             </svg>
                           </button>
+
+                          {/* Print Button (approved permits) */}
+                          {canPrintPermit(permit) && (
+                            <button
+                              onClick={() => window.open(`/permitplanning/print/${permit.id}`, '_blank')}
+                              className="p-2 bg-green-100 hover:bg-green-200 text-green-700 rounded-lg transition-colors duration-200"
+                              title="Print Permit"
+                            >
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                              </svg>
+                            </button>
+                          )}
                           
                           {/* Edit Work Progress Button (PTWC) */}
                           {canEditWorkProgress(permit) && (

@@ -71,6 +71,7 @@ async function getPTWCDashboard(userId) {
     where: {
       OR: [
         { userId },
+        { ptwcAssignedBy: userId },
         { status: 'PENDING_PTWC', user: { role: 'PA' } }
       ]
     },

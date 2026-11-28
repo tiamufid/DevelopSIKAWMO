@@ -17,6 +17,7 @@ export async function GET(request) {
       if (role === 'PTWC' && viewer?.role === 'PTWC') {
         where.OR = [
           { userId: parseInt(userId) },
+          { ptwcAssignedBy: parseInt(userId) },
           { status: 'PENDING_PTWC', user: { role: 'PA' } }
         ];
       } else {
