@@ -131,11 +131,13 @@ function PermitPrint() {
         try {
           viewer = JSON.parse(localStorage.getItem('user') || 'null');
         } catch {}
-        const canPrint = viewer?.role === 'PA'
-          && Number(viewer.id) === result.data.userId
-          && ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(result.data.status);
+        const approved = ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(result.data.status);
+        const canPrint = approved && (
+          ['ADMIN', 'PTWC'].includes(viewer?.role)
+          || (viewer?.role === 'PA' && Number(viewer.id) === result.data.userId)
+        );
         if (!canPrint) {
-          setError('Permit hanya dapat dicetak oleh PA pemilik setelah approval AA dan SC selesai.');
+          setError('Permit dapat dicetak setelah approval AA dan SC selesai, oleh PA pemilik, PTWC, atau Admin.');
           return;
         }
 
