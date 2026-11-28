@@ -139,6 +139,11 @@ function applyHeader(cell, value, extraStyle = {}) {
 
 function mergeHeader(ws, c1, r1, c2, r2, text, extraStyle = {}) {
   if (c1 !== c2 || r1 !== r2) ws.mergeCells(r1, c1, r2, c2);
+  for (let r = r1; r <= r2; r++) {
+    for (let c = c1; c <= c2; c++) {
+      ws.getCell(r, c).border = HEADER_STYLE.border;
+    }
+  }
   applyHeader(ws.getCell(r1, c1), text, extraStyle);
 }
 
@@ -252,75 +257,31 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
   mergeHeader(ws, 35, 4, 38, 4, 'Nama');
   ws.getRow(4).height = 36;
 
-  // ── Row 5: Header level 2 (sub-group) ────────────────────────────────────────
-  mergeHeader(ws, 1,  5, 1,  5, 'No.');
-  mergeHeader(ws, 2,  5, 2,  5, 'DATE');
-  mergeHeader(ws, 3,  5, 3,  5, 'WORK DURATIONS');
-  mergeHeader(ws, 4,  5, 4,  5, 'PERMIT END DATE');
-  mergeHeader(ws, 5,  5, 5,  5, 'WORK DESCRIPTION');
-  mergeHeader(ws, 6,  5, 6,  5, 'STEP OF JOB');
-  mergeHeader(ws, 7,  5, 7,  5, 'LOCATION\n(ORF, East, West, LSB)');
-  mergeHeader(ws, 8,  5, 8,  5, 'AREA');
-  mergeHeader(ws, 9,  5, 9,  5, 'NEW PTW?');
-  mergeHeader(ws, 10, 5, 10, 5, 'RE-ISSUED PTW?');
-  mergeHeader(ws, 11, 5, 11, 5, 'RE-ISSUED EXTENSION PTW?');
-  mergeHeader(ws, 12, 5, 12, 5, 'WORK\nPROGRESS');
-  mergeHeader(ws, 13, 5, 13, 5, 'DISPENSASI (INHIBIT, DEFEATED, DOWNGRADED)? (Y/N)');
+  // ── Row 5-6: Header level 2 & 3 (merged 5..6 for columns without time slots) ─
+  mergeHeader(ws, 9,  5, 9,  6, 'NEW PTW?');
+  mergeHeader(ws, 10, 5, 10, 6, 'RE-ISSUED PTW?');
+  mergeHeader(ws, 11, 5, 11, 6, 'RE-ISSUED EXTENSION PTW?');
+  mergeHeader(ws, 12, 5, 12, 6, 'WORK\nPROGRESS');
+  mergeHeader(ws, 13, 5, 13, 6, 'DISPENSASI (INHIBIT, DEFEATED, DOWNGRADED)? (Y/N)');
   mergeHeader(ws, 14, 5, 17, 5, 'Day');
   mergeHeader(ws, 18, 5, 21, 5, 'Night');
-  mergeHeader(ws, 22, 5, 22, 5, '');
-  mergeHeader(ws, 23, 5, 23, 5, 'Izin Kerja');
-  mergeHeader(ws, 24, 5, 24, 5, 'CSEP');
-  mergeHeader(ws, 25, 5, 25, 5, 'RA');
-  mergeHeader(ws, 26, 5, 26, 5, 'JSA');
-  mergeHeader(ws, 27, 5, 27, 5, 'ICC');
-  mergeHeader(ws, 28, 5, 28, 5, 'Prosedur Pekerjaan');
-  mergeHeader(ws, 29, 5, 29, 5, 'OTHER');
-  mergeHeader(ws, 30, 5, 30, 5, '');
-  mergeHeader(ws, 31, 5, 31, 5, 'SIMOPs? (Y/N)');
-  mergeHeader(ws, 32, 5, 32, 5, 'If YES, identify related task');
-  mergeHeader(ws, 33, 5, 33, 5, 'COMPATIBLE? (Y/N)');
-  mergeHeader(ws, 34, 5, 34, 5, '');
-  mergeHeader(ws, 35, 5, 35, 5, 'PA');
-  mergeHeader(ws, 36, 5, 36, 5, 'AA');
-  mergeHeader(ws, 37, 5, 37, 5, 'AAA');
-  mergeHeader(ws, 38, 5, 38, 5, 'SC');
+  mergeHeader(ws, 23, 5, 23, 6, 'Izin Kerja');
+  mergeHeader(ws, 24, 5, 24, 6, 'CSEP');
+  mergeHeader(ws, 25, 5, 25, 6, 'RA');
+  mergeHeader(ws, 26, 5, 26, 6, 'JSA');
+  mergeHeader(ws, 27, 5, 27, 6, 'ICC');
+  mergeHeader(ws, 28, 5, 28, 6, 'Prosedur Pekerjaan');
+  mergeHeader(ws, 29, 5, 29, 6, 'OTHER');
+  mergeHeader(ws, 35, 5, 35, 6, 'PA');
+  mergeHeader(ws, 36, 5, 36, 6, 'AA');
+  mergeHeader(ws, 37, 5, 37, 6, 'AAA');
+  mergeHeader(ws, 38, 5, 38, 6, 'SC');
   ws.getRow(5).height = 28;
 
-  // ── Row 6: Time-slot sub-headers ─────────────────────────────────────────────
-  mergeHeader(ws, 1,  6, 1,  6, 'No.');
-  mergeHeader(ws, 2,  6, 2,  6, 'DATE');
-  mergeHeader(ws, 3,  6, 3,  6, 'WORK DURATIONS');
-  mergeHeader(ws, 4,  6, 4,  6, 'PERMIT END DATE');
-  mergeHeader(ws, 5,  6, 5,  6, 'WORK DESCRIPTION');
-  mergeHeader(ws, 6,  6, 6,  6, 'STEP OF JOB');
-  mergeHeader(ws, 7,  6, 7,  6, 'LOCATION\n(ORF, East, West, LSB)');
-  mergeHeader(ws, 8,  6, 8,  6, 'AREA');
-  mergeHeader(ws, 9,  6, 9,  6, 'NEW PTW?');
-  mergeHeader(ws, 10, 6, 10, 6, 'RE-ISSUED PTW?');
-  mergeHeader(ws, 11, 6, 11, 6, 'RE-ISSUED EXTENSION PTW?');
-  mergeHeader(ws, 12, 6, 12, 6, 'WORK\nPROGRESS');
-  mergeHeader(ws, 13, 6, 13, 6, 'DISPENSASI (INHIBIT, DEFEATED, DOWNGRADED)? (Y/N)');
+  // ── Row 6: Time-slot sub-headers (only cols 14..21) ──────────────────────────
   for (const slot of TIME_SLOTS) {
     mergeHeader(ws, slot.col, 6, slot.col, 6, slot.label);
   }
-  mergeHeader(ws, 22, 6, 22, 6, '');
-  mergeHeader(ws, 23, 6, 23, 6, 'Izin Kerja');
-  mergeHeader(ws, 24, 6, 24, 6, 'CSEP');
-  mergeHeader(ws, 25, 6, 25, 6, 'RA');
-  mergeHeader(ws, 26, 6, 26, 6, 'JSA');
-  mergeHeader(ws, 27, 6, 27, 6, 'ICC');
-  mergeHeader(ws, 28, 6, 28, 6, 'Prosedur Pekerjaan');
-  mergeHeader(ws, 29, 6, 29, 6, 'OTHER');
-  mergeHeader(ws, 30, 6, 30, 6, '');
-  mergeHeader(ws, 31, 6, 31, 6, 'SIMOPs? (Y/N)');
-  mergeHeader(ws, 32, 6, 32, 6, 'If YES, identify related task');
-  mergeHeader(ws, 33, 6, 33, 6, 'COMPATIBLE? (Y/N)');
-  mergeHeader(ws, 34, 6, 34, 6, '');
-  mergeHeader(ws, 35, 6, 35, 6, 'PA');
-  mergeHeader(ws, 36, 6, 36, 6, 'AA');
-  mergeHeader(ws, 37, 6, 37, 6, 'AAA');
-  mergeHeader(ws, 38, 6, 38, 6, 'SC');
   ws.getRow(6).height = 24;
 
   // ── Row 7: empty separator ───────────────────────────────────────────────────
