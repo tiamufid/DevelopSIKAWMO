@@ -1,9 +1,4 @@
 {
-  "git": {
-    "deploymentEnabled": {
-      "sikawmo-deployment-preview": false
-    }
-  },
   "crons": [
     {
       "path": "/api/permit-lifecycle/run",
