@@ -537,7 +537,7 @@ function SitePlotPlans() {
         )}
 
         {/* 2 Column Layout */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 h-[calc(100vh-250px)]">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 min-h-[calc(100vh-250px)]">
           {/* Left Column - Site Layout Map */}
           <div className="xl:col-span-7 flex flex-col">
             <div className="bg-white rounded-lg shadow-md p-6 flex-1">
@@ -898,10 +898,6 @@ function SitePlotPlans() {
                 <div className="font-medium mt-1">{selectedPoint.location}</div>
               </div>
 
-              <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-                Status operasional pada peta bukan konfirmasi keselamatan, isolasi, atau bukti bahwa pekerjaan sedang berjalan.
-              </p>
-
               <div>
                 <label className="text-sm font-medium text-gray-500">
                   Deskripsi Pekerjaan
@@ -1068,6 +1064,9 @@ function SitePlotPlans() {
             </div>
           </div>
         </div>
+        <p className="mt-6 border-t border-gray-200 pt-3 text-xs text-gray-600">
+          Informasi pada Site Plot Plans ditampilkan berdasarkan status permit dan pembaruan terakhir oleh petugas yang berwenang. Pelaksanaan pekerjaan tetap mengacu pada prosedur SIKA yang berlaku.
+        </p>
       </div>
     </div>
   );
