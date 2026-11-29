@@ -17,20 +17,44 @@ import {
   getFacilitiesByArea,
   getDecksByFacility,
   getLayout,
-  getLayoutById,
-  formatLocationPath,
-  parseLocationFromPermit
+  parseLocationFromPermit,
 } from "@/lib/areaHierarchy";
+import {
+  ORF_FACILITIES,
+  PLOT_WORK_TYPES,
+  PLOT_STATUSES,
+  getPlotWorkType,
+  getPlotStatus,
+  groupPlotPoints,
+} from "@/lib/sitePlotMarkers";
 
 const AREA_CONFIGS = AREA_HIERARCHY;
+const MARKER_SHAPES = {
+  square: "inset(0)",
+  triangle: "polygon(50% 0, 100% 100%, 0 100%)",
+  diamond: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)",
+  hexagon: "polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)",
+  cross: "polygon(33% 0, 67% 0, 67% 33%, 100% 33%, 100% 67%, 67% 67%, 67% 100%, 33% 100%, 33% 67%, 0 67%, 0 33%, 33% 33%)",
+};
+
+function MarkerSymbol({ shape = "circle", color = "#4B5563" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="block h-full w-full"
+      data-shape={shape}
+      style={{ backgroundColor: color, clipPath: MARKER_SHAPES[shape], borderRadius: shape === "circle" ? "50%" : undefined }}
+    />
+  );
+}
 
 function SitePlotPlans() {
   const [selectedPointId, setSelectedPointId] = useState(null);
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [selectedArea, setSelectedArea] = useState("ORF"); // ORF, WEST, EAST, FSO, LSB, ALL
-  const [selectedFacility, setSelectedFacility] = useState("ORF");
+  const [selectedFacility, setSelectedFacility] = useState("ALL");
   const [selectedDeck, setSelectedDeck] = useState("DEFAULT");
-  const [selectedZone, setSelectedZone] = useState("all");
+  const [expandedGroupKey, setExpandedGroupKey] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [plotPoints, setPlotPoints] = useState([]);
   const selectedPoint = plotPoints.find((point) => point.id === selectedPointId);
@@ -39,10 +63,10 @@ function SitePlotPlans() {
   const handleSelectArea = (areaId) => {
     setSelectedArea(areaId);
     setSelectedPointId(null);
-    if (areaId === "ALL") return;
+    setExpandedGroupKey(null);
 
     const facilities = getFacilitiesByArea(areaId);
-    const firstFac = facilities[0]?.id || "DEFAULT";
+    const firstFac = ["ORF", "ALL"].includes(areaId) ? "ALL" : facilities[0]?.id || "DEFAULT";
     setSelectedFacility(firstFac);
 
     const decks = getDecksByFacility(areaId, firstFac);
@@ -53,6 +77,7 @@ function SitePlotPlans() {
   const handleSelectFacility = (facId) => {
     setSelectedFacility(facId);
     setSelectedPointId(null);
+    setExpandedGroupKey(null);
 
     const decks = getDecksByFacility(selectedArea, facId);
     const firstDeck = decks[0]?.id || "DEFAULT";
@@ -62,13 +87,16 @@ function SitePlotPlans() {
   const handleSelectDeck = (deckId) => {
     setSelectedDeck(deckId);
     setSelectedPointId(null);
+    setExpandedGroupKey(null);
   };
 
   const currentLayout = selectedArea !== "ALL"
-    ? getLayout(selectedArea, selectedFacility, selectedDeck)
+    ? getLayout(selectedArea, selectedArea === "ORF" ? "ORF" : selectedFacility, selectedDeck)
     : null;
   const currentLayoutImage = currentLayout?.image || "/images/layout-orf.png";
-  const availableFacilities = selectedArea !== "ALL" ? getFacilitiesByArea(selectedArea) : [];
+  const availableFacilities = selectedArea === "ORF"
+    ? [{ id: "ALL", name: "Semua Fasilitas" }, ...ORF_FACILITIES.map((id) => ({ id, name: id }))]
+    : selectedArea === "ALL" ? [] : getFacilitiesByArea(selectedArea);
   const availableDecks = selectedArea !== "ALL" ? getDecksByFacility(selectedArea, selectedFacility) : [];
 
   useEffect(() => {
@@ -112,18 +140,10 @@ function SitePlotPlans() {
               id: permit.id,
               x: coords.x,
               y: coords.y,
-              type: getPermitTypeCode(permit.workType),
-              status: permit.lifecycleVerificationRequired
-                ? 'verification-required'
-                : {
-                    OPEN: 'running',
-                    AWAITING_OPENING: 'awaiting-opening',
-                    TEMPORARILY_CLOSED: 'temporarily-closed',
-                    AWAITING_REISSUANCE: 'awaiting-reissuance',
-                    NOT_APPLICABLE: 'not-applicable',
-                    NOT_OPENED: 'not-opened',
-                    CLOSED: 'closed',
-                  }[permit.shiftOperationalStatus] || 'verification-required',
+              type: getPlotWorkType(permit.workType),
+              status: getPlotStatus(permit),
+              workLocation: permit.workLocation,
+              coordinates: permit.coordinates,
               originalStatus: permit.status,
               lifecycleStatus: permit.lifecycleStatus,
               shiftOperationalStatus: permit.shiftOperationalStatus,
@@ -297,68 +317,9 @@ function SitePlotPlans() {
     };
   };
 
-  const getPermitTypeCode = (workType) => {
-    const typeMap = {
-      // Work types from permit planning form - Updated names
-      COLD_WORK: "GW",                    // General Work (blue pin)
-      COLD_WORK_BREAKING: "BC",          // Breaking Containment (black pin)
-      HOT_WORK_SPARK: "CW",              // Critical Work (yellow pin)
-      HOT_WORK_FLAME: "HW",              // Hot Work (red pin)
-      
-      // Legacy types (keeping for backward compatibility)
-      HOT_WORK: "CW",                    // Critical Work
-      ELECTRICAL: "GW",                  // General Work
-      MECHANICAL: "GW",                  // General Work
-      EXCAVATION: "BC",                  // Breaking Containment
-      CONFINED_SPACE: "CW",              // Critical Work
-      HEIGHT_WORK: "BC",                 // Breaking Containment
-      MAINTENANCE: "GW",                 // General Work
-    };
-    return typeMap[workType] || "GW";
-  };
-
-  const getPointColor = (type, status) => {
-    if (status === "cancelled" || status === "closed" || status === "not-applicable") {
-      return "#6B7280";
-    }
-    if (status === "verification-required" || status === "not-opened") {
-      return "#9CA3AF";
-    }
-
-    let baseColor;
-    switch (type) {
-      case "HW":
-        baseColor = "#EF4444"; // red - Hot Work
-        break;
-      case "CW":
-        baseColor = "#F59E0B"; // yellow - Critical Work
-        break;
-      case "GW":
-        baseColor = "#3B82F6"; // blue - General Work
-        break;
-      case "BC":
-        baseColor = "#1F2937"; // black - Breaking Containment
-        break;
-      default:
-        baseColor = "#6B7280"; // gray
-    }
-    
-    // Modify color based on status
-    if (status === "pending" || status === "awaiting-opening" || status === "awaiting-reissuance") {
-      return baseColor + "CC";
-    } else if (status === "completed") {
-      return baseColor + "DD";
-    } else if (status === "temporarily-closed") {
-      return baseColor + "99";
-    }
-    
-    return baseColor; // running permits use full color
-  };
-
   const getFilteredPoints = () => {
     let filtered = plotPoints;
 
-    // 1. Filter by Area (ORF, WEST, EAST, FSO, LSB, ALL)
     if (selectedArea !== "ALL") {
       filtered = filtered.filter((point) => {
         const pArea = (point.areaName || "ORF").toUpperCase();
@@ -366,7 +327,9 @@ function SitePlotPlans() {
       });
 
       // Filter by Facility if applicable
-      if (selectedFacility && selectedFacility !== "DEFAULT" && availableFacilities.length > 1) {
+      if (selectedArea === "ORF" && selectedFacility !== "ALL") {
+        filtered = filtered.filter((point) => point.zone?.trim().toUpperCase() === selectedFacility);
+      } else if (selectedArea !== "ORF" && selectedFacility !== "DEFAULT" && availableFacilities.length > 1) {
         filtered = filtered.filter((point) => {
           const loc = parseLocationFromPermit(point);
           return loc.facilityId === selectedFacility;
@@ -382,42 +345,28 @@ function SitePlotPlans() {
       }
     }
 
-    // 2. Filter by Work Type
     if (selectedFilter !== "all") {
       filtered = filtered.filter((point) => point.type === selectedFilter);
     }
 
-    // 3. Filter by Zone
-    if (selectedZone !== "all") {
-      filtered = filtered.filter((point) => point.zone === selectedZone);
-    }
-
-    // 4. Filter by Status
     if (selectedStatus !== "all") {
-      if (selectedStatus === "active") {
-        filtered = filtered.filter((point) => point.lifecycleStatus === "ACTIVE");
-      } else {
-        filtered = filtered.filter((point) => point.status === selectedStatus);
-      }
+      filtered = filtered.filter((point) => point.status === selectedStatus);
     }
 
     return filtered;
   };
 
-  const handlePointClick = (point) => {
-    setSelectedPointId(point.id);
-  };
+  const filteredPoints = getFilteredPoints();
+  const markerGroups = groupPlotPoints(filteredPoints);
+  const expandedGroup = markerGroups.find((group) => group.key === expandedGroupKey && group.points.length > 1);
 
   const filterOptions = [
     { value: "all", label: "Semua", color: "#6B7280" },
-    { value: "HW", label: "Hot Work (Red)", color: "#EF4444" },
-    { value: "CW", label: "Critical Work (Yellow)", color: "#F59E0B" },
-    { value: "GW", label: "General Work (Blue)", color: "#3B82F6" },
-    { value: "BC", label: "Breaking Containment (Black)", color: "#1F2937" },
+    ...Object.entries(PLOT_WORK_TYPES)
+      .filter(([value]) => value !== "UNKNOWN" || plotPoints.some((point) => point.type === value))
+      .map(([value, type]) => ({ value, ...type })),
   ];
-
   const zoneOptions = [
-    { value: "all", label: "Semua Zona", color: "#6B7280" },
     { value: "PRC", label: "PRC", color: "#EF4444" },
     { value: "UTL", label: "UTL", color: "#F97316" },
     { value: "BLD", label: "BLD", color: "#EAB308" },
@@ -427,23 +376,18 @@ function SitePlotPlans() {
     { value: "WS", label: "WS", color: "#06B6D4" },
     { value: "GMS", label: "GMS", color: "#8B5CF6" },
   ];
-  const areaOptions = zoneOptions; // Alias for backward compatibility
-
   const statusOptions = [
-    { value: "all", label: "Semua Status", color: "#6B7280" },
-    { value: "active", label: "Active (Lifecycle)", color: "#22C55E" },
-    { value: "running", label: "Open", color: "#22C55E" },
-    { value: "awaiting-opening", label: "Awaiting Opening", color: "#F59E0B" },
-    { value: "temporarily-closed", label: "Temporarily Closed", color: "#F97316" },
-    { value: "awaiting-reissuance", label: "Awaiting Re-Issuance", color: "#D97706" },
-    { value: "verification-required", label: "Verification Required", color: "#9CA3AF" },
-    { value: "not-applicable", label: "Not Applicable", color: "#6B7280" },
-    { value: "not-opened", label: "Not Opened", color: "#9CA3AF" },
-    { value: "pending", label: "Pending (Legacy)", color: "#F59E0B" },
-    { value: "completed", label: "Completed (Legacy)", color: "#3B82F6" },
-    { value: "cancelled", label: "Cancelled (Legacy)", color: "#EF4444" },
+    { value: "all", label: "Semua Status" },
+    ...Object.entries(PLOT_STATUSES).map(([value, status]) => ({ value, ...status })),
   ];
-
+  const statusLegend = [
+    { label: "Open", shape: PLOT_STATUSES.OPEN.shape },
+    { label: "Temporarily Closed", shape: PLOT_STATUSES.TEMPORARILY_CLOSED.shape },
+    { label: "Awaiting Opening / Awaiting Re-Issuance", shape: PLOT_STATUSES.AWAITING_OPENING.shape },
+    { label: "Verification Required / N/A", shape: PLOT_STATUSES.VERIFICATION_REQUIRED.shape },
+    PLOT_STATUSES.NOT_OPENED,
+    PLOT_STATUSES.CLOSED,
+  ];
   if (loading) {
     return (
       <div className="flex h-screen bg-gray-50">
@@ -485,7 +429,7 @@ function SitePlotPlans() {
                 <div className="mt-1">
                   <span className="text-xs text-gray-500">Permit Aktif di Area</span>
                   <div className="text-3xl font-bold text-quaternary">
-                    {loading ? "..." : getFilteredPoints().length}
+                    {loading ? "..." : filteredPoints.length}
                   </div>
                 </div>
               </div>
@@ -572,7 +516,7 @@ function SitePlotPlans() {
             {availableFacilities.length > 1 && (
               <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
                 Fasilitas
-                <select value={selectedFacility} onChange={(event) => handleSelectFacility(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                <select aria-label="Fasilitas" value={selectedFacility} onChange={(event) => handleSelectFacility(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
                   {availableFacilities.map((facility) => (
                     <option key={facility.id} value={facility.id}>{facility.name}</option>
                   ))}
@@ -582,7 +526,7 @@ function SitePlotPlans() {
             {availableDecks.length > 1 && (
               <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
                 Deck
-                <select value={selectedDeck} onChange={(event) => handleSelectDeck(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                <select aria-label="Deck" value={selectedDeck} onChange={(event) => handleSelectDeck(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
                   {availableDecks.map((deck) => (
                     <option key={deck.id} value={deck.id}>{deck.name}</option>
                   ))}
@@ -636,35 +580,10 @@ function SitePlotPlans() {
                       {filterOptions.map((option) => (
                         <button
                           key={option.value}
-                          onClick={() => setSelectedFilter(option.value)}
+                          aria-pressed={selectedFilter === option.value}
+                          onClick={() => { setSelectedFilter(option.value); setExpandedGroupKey(null); setSelectedPointId(null); }}
                           className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all ${
                             selectedFilter === option.value
-                              ? "bg-quaternary text-white"
-                              : "bg-gray-100 hover:bg-gray-200"
-                          }`}
-                        >
-                          <div
-                            className="w-3 h-3 rounded-full"
-                            style={{ backgroundColor: option.color }}
-                          ></div>
-                          <span className="font-medium">{option.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Zone Filter */}
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-700 mb-2">
-                      Filter by Zona:
-                    </h3>
-                    <div className="flex flex-wrap gap-2">
-                      {zoneOptions.map((option) => (
-                        <button
-                          key={option.value}
-                          onClick={() => setSelectedZone(option.value)}
-                          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all ${
-                            selectedZone === option.value
                               ? "bg-quaternary text-white"
                               : "bg-gray-100 hover:bg-gray-200"
                           }`}
@@ -688,46 +607,44 @@ function SitePlotPlans() {
                       {statusOptions.map((option) => (
                         <button
                           key={option.value}
-                          onClick={() => setSelectedStatus(option.value)}
+                          aria-pressed={selectedStatus === option.value}
+                          onClick={() => { setSelectedStatus(option.value); setExpandedGroupKey(null); setSelectedPointId(null); }}
                           className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all ${
                             selectedStatus === option.value
                               ? "bg-quaternary text-white"
                               : "bg-gray-100 hover:bg-gray-200"
                           }`}
                         >
-                          <div
-                            className="w-3 h-3 rounded-full"
-                            style={{ backgroundColor: option.color }}
-                          ></div>
+                          {option.shape && <span className="h-3 w-3"><MarkerSymbol shape={option.shape} color={selectedStatus === option.value ? "#fff" : undefined} /></span>}
                           <span className="font-medium">{option.label}</span>
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  {/* Visual Legend */}
-                  <div className="bg-gray-50 p-3 rounded-lg">
-                    <h3 className="text-xs font-medium text-gray-700 mb-2">
-                      Status Legend:
-                    </h3>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#22C55E" }}></div>
-                        <span>Open (Full Color)</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#F59E0BCC" }}></div>
-                        <span>Awaiting Opening / Re-Issuance</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#3B82F699" }}></div>
-                        <span>Temporarily Closed</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full bg-gray-400"></div>
-                        <span>Verification Required / N/A</span>
-                      </div>
-                    </div>
+                  <div className="grid gap-3 rounded-lg bg-gray-50 p-3 sm:grid-cols-2">
+                    <section aria-label="Work Type Legend">
+                      <h3 className="mb-2 text-xs font-medium text-gray-700">Work Type Legend</h3>
+                      <ul className="space-y-2 text-xs">
+                        {filterOptions.filter((option) => option.value !== "all").map(({ value, label, color }) => (
+                          <li key={value} className="flex items-center gap-2">
+                            <span className="h-3 w-3 shrink-0" style={{ backgroundColor: color }} />
+                            {label}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                    <section aria-label="Operational Status Legend">
+                      <h3 className="mb-2 text-xs font-medium text-gray-700">Operational Status Legend</h3>
+                      <ul className="space-y-2 text-xs">
+                        {statusLegend.map(({ label, shape }) => (
+                          <li key={label} className="flex items-center gap-2">
+                            <span className="h-3 w-3 shrink-0"><MarkerSymbol shape={shape} /></span>
+                            {label}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
                   </div>
                 </div>
               </div>
@@ -766,26 +683,34 @@ function SitePlotPlans() {
                         </div>
                       </div>
                     ) : (
-                      getFilteredPoints().map((point) => (
-                        <button
-                          key={point.id}
-                          onClick={() => handlePointClick(point)}
-                          className={`absolute transform -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 border-white shadow-lg transition-all hover:scale-125 ${
-                            selectedPoint?.id === point.id
-                              ? "scale-125 ring-4 ring-blue-200"
-                              : ""
-                          }`}
-                          style={{
-                            left: `${point.x}%`,
-                            top: `${point.y}%`,
-                            backgroundColor: getPointColor(
-                              point.type,
-                              point.status
-                            ),
-                          }}
-                          title={`${point.permitNumber} - ${point.location}`}
-                        ></button>
-                      ))
+                      markerGroups.map(({ key, x, y, points }) => {
+                        const [point] = points;
+                        const grouped = points.length > 1;
+                        const workType = PLOT_WORK_TYPES[point.type];
+                        const status = PLOT_STATUSES[point.status];
+                        const title = grouped
+                          ? `${points.length} permit pada koordinat yang sama`
+                          : `${point.permitNumber} - ${point.location} · ${workType.label} · ${status.label}`;
+                        const selected = points.some((item) => item.id === selectedPointId);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full transition-transform hover:scale-125 ${grouped ? "min-h-7 min-w-7 border-2 border-white bg-quaternary px-1 text-xs font-bold text-white shadow-lg" : "h-6 w-6 p-0.5 drop-shadow-md"} ${selected || expandedGroup?.key === key ? "z-20 scale-125 ring-2 ring-blue-400" : ""}`}
+                            style={{ left: `${x}%`, top: `${y}%` }}
+                            title={title}
+                            aria-label={title}
+                            aria-expanded={grouped ? expandedGroup?.key === key : undefined}
+                            aria-controls={grouped && expandedGroup?.key === key ? "plot-permit-group" : undefined}
+                            onClick={() => {
+                              setExpandedGroupKey(grouped && expandedGroupKey !== key ? key : null);
+                              setSelectedPointId(grouped ? null : point.id);
+                            }}
+                          >
+                            {grouped ? points.length : <MarkerSymbol shape={status.shape} color={workType.color} />}
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -795,6 +720,33 @@ function SitePlotPlans() {
 
           {/* Right Column - Permit Details */}
           <div className="xl:col-span-5 flex flex-col space-y-6">
+            {expandedGroup && (
+              <section id="plot-permit-group" aria-label="Daftar permit di koordinat ini" className="rounded-lg bg-white p-6 shadow-md">
+                <h3 className="mb-3 font-semibold text-quaternary">{expandedGroup.points.length} permit di titik ini</h3>
+                <ul className="grid gap-2">
+                  {expandedGroup.points.map((point) => {
+                    const workType = PLOT_WORK_TYPES[point.type];
+                    const status = PLOT_STATUSES[point.status];
+                    return (
+                      <li key={point.id}>
+                        <button
+                          type="button"
+                          aria-pressed={selectedPointId === point.id}
+                          onClick={() => setSelectedPointId(point.id)}
+                          className="flex w-full items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 text-left hover:bg-gray-50 aria-pressed:border-quaternary"
+                        >
+                          <span className="h-5 w-5 shrink-0"><MarkerSymbol shape={status.shape} color={workType.color} /></span>
+                          <span>
+                            <span className="block text-sm font-semibold">{point.permitNumber}</span>
+                            <span className="block text-xs text-gray-600">{workType.label} · {status.label}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
             {/* Detail Permit */}
             <div className="bg-white rounded-lg shadow-md p-6 flex-1">
               <h3 className="text-xl font-semibold text-quaternary mb-6">
@@ -819,7 +771,7 @@ function SitePlotPlans() {
                     className={`inline-block px-3 py-1 rounded-full text-xs font-medium mt-1 ${
                       selectedPoint.status === "active"
                         ? "bg-green-100 text-green-800"
-                        : selectedPoint.status === "running"
+                        : selectedPoint.status === "OPEN"
                         ? "bg-green-100 text-green-800"
                         : selectedPoint.status === "pending"
                         ? "bg-yellow-100 text-yellow-800"
@@ -899,10 +851,7 @@ function SitePlotPlans() {
                     <div
                       className="w-3 h-3 rounded-full"
                       style={{
-                        backgroundColor: getPointColor(
-                          selectedPoint.type,
-                          selectedPoint.status
-                        ),
+                        backgroundColor: PLOT_WORK_TYPES[selectedPoint.type].color,
                       }}
                     ></div>
                     <span className="font-medium">{selectedPoint.type}</span>
@@ -1036,7 +985,7 @@ function SitePlotPlans() {
                     <div className="flex justify-between items-center">
                       <span className="text-sm font-medium text-blue-700">Total Permit</span>
                       <span className="text-2xl font-bold text-blue-800">
-                        {getFilteredPoints().length}
+                        {filteredPoints.length}
                       </span>
                     </div>
                   </div>
@@ -1046,7 +995,7 @@ function SitePlotPlans() {
                       <div className="text-center">
                         <div className="text-lg font-bold text-red-600">
                           {
-                            getFilteredPoints().filter((p) =>
+                            filteredPoints.filter((p) =>
                               p.type === "HW"
                             ).length
                           }
@@ -1058,7 +1007,7 @@ function SitePlotPlans() {
                       <div className="text-center">
                         <div className="text-lg font-bold text-yellow-600">
                           {
-                            getFilteredPoints().filter((p) =>
+                            filteredPoints.filter((p) =>
                               p.type === "CW"
                             ).length
                           }
@@ -1070,7 +1019,7 @@ function SitePlotPlans() {
                       <div className="text-center">
                         <div className="text-lg font-bold text-blue-600">
                           {
-                            getFilteredPoints().filter((p) =>
+                            filteredPoints.filter((p) =>
                               p.type === "GW"
                             ).length
                           }
@@ -1082,7 +1031,7 @@ function SitePlotPlans() {
                       <div className="text-center">
                         <div className="text-lg font-bold text-gray-600">
                           {
-                            getFilteredPoints().filter((p) =>
+                            filteredPoints.filter((p) =>
                               p.type === "BC"
                             ).length
                           }
@@ -1095,21 +1044,21 @@ function SitePlotPlans() {
                   <div className="pt-4 border-t">
                     {[
                       ['Active (Lifecycle)', (point) => point.lifecycleStatus === 'ACTIVE', 'text-green-600'],
-                      ['Open', (point) => point.shiftOperationalStatus === 'OPEN', 'text-green-600'],
-                      ['Awaiting Opening', (point) => point.shiftOperationalStatus === 'AWAITING_OPENING', 'text-yellow-600'],
-                      ['Temporarily Closed', (point) => point.shiftOperationalStatus === 'TEMPORARILY_CLOSED', 'text-orange-600'],
-                      ['Awaiting Re-Issuance', (point) => point.shiftOperationalStatus === 'AWAITING_REISSUANCE', 'text-amber-600'],
+                      ['Open', (point) => point.status === 'OPEN', 'text-green-600'],
+                      ['Awaiting Opening', (point) => point.status === 'AWAITING_OPENING', 'text-yellow-600'],
+                      ['Temporarily Closed', (point) => point.status === 'TEMPORARILY_CLOSED', 'text-orange-600'],
+                      ['Awaiting Re-Issuance', (point) => point.status === 'AWAITING_REISSUANCE', 'text-amber-600'],
                     ].map(([label, predicate, color]) => (
                       <div key={label} className="flex justify-between items-center py-2">
                         <span className="text-sm text-gray-600">{label}</span>
-                        <span className={`font-semibold ${color}`}>{getFilteredPoints().filter(predicate).length}</span>
+                        <span className={`font-semibold ${color}`}>{filteredPoints.filter(predicate).length}</span>
                       </div>
                     ))}
                     <div className="flex justify-between items-center py-2">
                       <span className="text-sm text-gray-600">Rata-rata Progress</span>
                       <span className="font-semibold text-quaternary">
-                        {getFilteredPoints().length
-                          ? Math.round(getFilteredPoints().reduce((sum, point) => sum + Number(point.progressPercentage || 0), 0) / getFilteredPoints().length)
+                        {filteredPoints.length
+                          ? Math.round(filteredPoints.reduce((sum, point) => sum + Number(point.progressPercentage || 0), 0) / filteredPoints.length)
                           : 0}%
                       </span>
                     </div>
