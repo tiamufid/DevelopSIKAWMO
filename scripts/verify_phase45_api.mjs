@@ -348,6 +348,27 @@ try {
   response = await api('/api/dashboard/permits', { session: sessions.SC.cookie });
   verifyTrue('SC dashboard retains pending approval monitoring access', response.json.data.permits.some((item) => item.id === paPermit.id));
 
+  const dashboardStatusKeys = {
+    ACTIVE: ['active', 'activePermits'],
+    CLOSED: ['closed', 'completedPermits'],
+    PENDING_APPROVAL: ['pendingApproval', 'pendingApprovalPermits'],
+    EXPIRED: ['expired', 'expiredPermits'],
+  };
+  for (const role of ['ADMIN', 'PTWC', 'PA', 'AA', 'SC']) {
+    const session = sessions[role].cookie;
+    const dashboard = await api('/api/dashboard/permits', { session });
+    const stats = await api('/api/dashboard/stats', { session });
+    verify(`${role} dashboard permits responds`, dashboard.status, 200);
+    verify(`${role} dashboard stats responds`, stats.status, 200);
+    const data = dashboard.json.data;
+    verify(`${role} dashboard total matches scoped permits`, data.stats.total, data.permits.length);
+    for (const [status, [dashboardKey, statsKey]] of Object.entries(dashboardStatusKeys)) {
+      const count = data.permits.filter((item) => item.lifecycleStatus === status).length;
+      verify(`${role} dashboard ${status} matches scoped permits`, data.stats[dashboardKey], count);
+      verify(`${role} stats ${status} matches scoped permits`, stats.json.data[statsKey], count);
+    }
+  }
+
   response = await api(`/api/permit-planning/${permit.id}/open`, {
     session: sessions.PTWC.cookie,
     method: 'POST',

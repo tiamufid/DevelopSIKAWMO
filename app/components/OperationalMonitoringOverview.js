@@ -164,7 +164,7 @@ export default function OperationalMonitoringOverview({ data, user, onRefresh, o
               className={`rounded-xl border border-gray-200 border-l-4 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.color} ${lifecycleFilter === (card.filter || '') && card.key !== 'total' ? 'ring-2 ring-primary/30' : ''}`}
             >
               <p className="text-xs font-medium text-gray-600">{card.label}</p>
-              <p className={`mt-1 text-2xl font-bold ${card.value}`}>{stats[card.key] || 0}</p>
+              <p className={`mt-1 text-2xl font-bold ${card.value}`}>{stats[card.key]}</p>
               {card.key === 'fullyApproved' && <p className="mt-1 text-[10px] text-gray-500">All Approved (AA + SC): {stats.allApproved}</p>}
             </button>
           ))}

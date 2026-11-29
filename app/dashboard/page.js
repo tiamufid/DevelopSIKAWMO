@@ -93,10 +93,12 @@ function Dashboard({ user }) {
               <span className="text-sm opacity-75">{getRoleDescription(user?.role)}</span>
             </div>
           </div>
-          <div className="rounded-2xl bg-white/10 px-8 py-6 text-center backdrop-blur-sm">
-            <p className="text-4xl font-bold">{dashboardData?.stats?.total || 0}</p>
-            <p className="mt-1 text-sm opacity-75">Total Permits dalam scope Anda</p>
-          </div>
+          {dashboardData && (
+            <div className="rounded-2xl bg-white/10 px-8 py-6 text-center backdrop-blur-sm">
+              <p className="text-4xl font-bold">{dashboardData.stats.total}</p>
+              <p className="mt-1 text-sm opacity-75">Total Permits dalam scope Anda</p>
+            </div>
+          )}
         </div>
       </div>
 
