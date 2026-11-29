@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AuthModel } from '@/models/User';
-import { AUTH_COOKIE_NAME, createSessionToken, getSessionCookieOptions } from '@/lib/authSession';
+import { AUTH_COOKIE_NAME, AuthConfigurationError, createSessionToken, getSessionCookieOptions } from '@/lib/authSession';
 import { badRequest, validateCsrf } from '@/lib/apiSecurity';
 
 export async function POST(request) {
@@ -26,13 +26,13 @@ export async function POST(request) {
       }, { status: 401 });
     }
 
-    // Update last login
+    const token = createSessionToken(user);
+
     await AuthModel.updateLastLogin(user.id);
 
     // Hapus password dari response
     const { password: _, ...userWithoutPassword } = user;
 
-    const token = createSessionToken(user);
     const response = NextResponse.json({
       success: true,
       message: 'Login successful',
@@ -45,6 +45,14 @@ export async function POST(request) {
     });
     return response;
   } catch (error) {
+    if (error instanceof AuthConfigurationError) {
+      console.error('Login configuration error:', error.message);
+      return Response.json({
+        success: false,
+        message: 'Layanan login belum siap. Hubungi administrator.',
+      }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+
     console.error('Login error:', error);
     
     return Response.json({
