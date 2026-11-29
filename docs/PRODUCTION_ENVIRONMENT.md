@@ -74,6 +74,8 @@ Kompatibilitas override diverifikasi melalui Prisma Client generation, productio
 
 ## Scheduler Permit Lifecycle
 
+Branch preview di Vercel Hobby memakai `vercel.json` tanpa cron karena Vercel memvalidasi batas jadwal harian saat deployment. Endpoint scheduler tetap dapat diuji dengan `CRON_SECRET`. Sebelum promosi ke production, sediakan scheduler setiap jam dan konfigurasi cron yang sesuai dengan paket hosting.
+
 `vercel.json` menjalankan `GET /api/permit-lifecycle/run` setiap jam dengan header `Authorization: Bearer <CRON_SECRET>`. Scheduler hanya memproses permit `APPROVED` atau `ACTIVE` yang memiliki masa berlaku valid, mengaktifkan permit saat awal masa berlaku, menutup permit yang memiliki konfirmasi PTWC valid sebelum mengeluarkan keputusan expiry, lalu menandai permit kedaluwarsa. Proses bersifat idempotent dan menggunakan expected-state guard.
 
 Endpoint juga tidak boleh dipanggil tanpa `CRON_SECRET`. Pembacaan daftar permit, dashboard, peta, dan export menjalankan scheduler yang sama agar status tidak tertinggal ketika halaman dibuka. Untuk eksekusi manual pada database productiongunakan proses terjadwal yang terkontrol dan jangan menaruh `CRON_SECRET` pada URL atau log.
