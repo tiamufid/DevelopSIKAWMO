@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import Button from './Button';
 import NotificationToast from './NotificationToast';
+import { apiFetch } from '@/lib/clientApi';
 
 export default function ApprovalPanel({ permit, user, onApprove, onReject, onRefresh, hideNotification = false }) {
   const [comments, setComments] = useState('');
@@ -56,14 +57,12 @@ export default function ApprovalPanel({ permit, user, onApprove, onReject, onRef
 
     setLoading(true);
     try {
-      const response = await fetch(`/api/permit-planning/${permit.id}/approve`, {
+      const response = await apiFetch(`/api/permit-planning/${permit.id}/approve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          userId: user.id,
-          role: user.role,
           comments: comments.trim() || null
         }),
       });
@@ -109,14 +108,12 @@ export default function ApprovalPanel({ permit, user, onApprove, onReject, onRef
 
     setLoading(true);
     try {
-      const response = await fetch(`/api/permit-planning/${permit.id}/approve`, {
+      const response = await apiFetch(`/api/permit-planning/${permit.id}/approve`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          userId: user.id,
-          role: user.role,
           rejectionReason: rejectionReason.trim()
         }),
       });

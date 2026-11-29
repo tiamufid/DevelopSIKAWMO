@@ -1,72 +1,45 @@
 import { prisma } from '@/lib/prisma';
 import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { badRequest, conflict, forbidden, notFound, parseId, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
+import { submitPermitForApproval } from '@/lib/permitLifecycleService';
+import { assertPermitWorkShift } from '@/lib/permitWorkShift';
 
 // POST - Submit permit untuk approval (hanya PTWC)
 export async function POST(request, { params }) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
+    const auth = await requireApiUser(request, ['PTWC', 'ADMIN']);
+    if (auth.response) return auth.response;
+    const user = auth.user;
+
     const { id } = await params;
-    const body = await request.json();
-    const { userId } = body;
+    const permitId = parseId(id);
+    if (!permitId) return badRequest('Invalid permit ID');
 
-    // Validasi input
-    if (!userId) {
-      return Response.json({
-        success: false,
-        message: 'User ID is required'
-      }, { status: 400 });
-    }
-
-    // Validasi user exists dan role PTWC
-    const user = await prisma.user.findUnique({
-      where: { id: parseInt(userId) }
-    });
-
-    if (!user) {
-      return Response.json({
-        success: false,
-        message: 'User not found'
-      }, { status: 404 });
-    }
-
-    if (user.role !== 'PTWC' && user.role !== 'ADMIN') {
-      return Response.json({
-        success: false,
-        message: 'Only PTWC can submit permits for approval'
-      }, { status: 403 });
-    }
-
-    // Dapatkan permit
     const permit = await prisma.permitPlanning.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: permitId },
       include: {
         user: { select: { id: true, role: true } }
       }
     });
 
     if (!permit) {
-      return Response.json({
-        success: false,
-        message: 'Permit not found'
-      }, { status: 404 });
+      return notFound('Permit not found');
     }
 
     const isPTWCReview = user.role === 'PTWC'
       && permit.status === 'PENDING_PTWC'
       && permit.user?.role === 'PA';
 
-    // PTWC may submit PA-owned requests after assigning the required numbers.
-    if (permit.userId !== parseInt(userId) && user.role !== 'ADMIN' && !isPTWCReview) {
-      return Response.json({
-        success: false,
-        message: 'You are not allowed to submit this permit'
-      }, { status: 403 });
+    if (permit.userId !== user.id && user.role !== 'ADMIN' && !isPTWCReview) {
+      return forbidden('You are not allowed to submit this permit');
     }
 
-    if (!isPTWCReview && permit.status !== 'DRAFT') {
-      return Response.json({
-        success: false,
-        message: 'Only draft permits can be submitted'
-      }, { status: 400 });
+    const expectedStatus = isPTWCReview ? 'PENDING_PTWC' : 'DRAFT';
+    if (permit.status !== expectedStatus) {
+      return badRequest(isPTWCReview ? 'Permit is not pending PTWC review' : 'Only draft permits can be submitted');
     }
 
     const requiredFields = [
@@ -88,6 +61,13 @@ export async function POST(request, { params }) {
         success: false,
         message: `Complete the permit fields before submitting: ${missingFields.join(', ')}`
       }, { status: 400 });
+    }
+
+    const configuration = await prisma.operationalConfiguration.findUnique({ where: { id: 1 } });
+    try {
+      assertPermitWorkShift(permit, configuration);
+    } catch (error) {
+      return badRequest(error.message);
     }
 
     if (!permit.permitNumber?.trim()) {
@@ -170,25 +150,26 @@ export async function POST(request, { params }) {
       }
     }
 
-    const updatedPermit = await prisma.permitPlanning.update({
-      where: { id: parseInt(id) },
-      data: {
-        status: 'PENDING_AA_APPROVAL',
-        ...(isPTWCReview ? {
-          ptwcAssignedBy: user.id,
-          ptwcAssignedAt: new Date()
-        } : {})
-      },
+    const result = await submitPermitForApproval(prisma, {
+      permitId,
+      expectedStatus,
+      actorId: user.id,
+      ptwcAssignment: isPTWCReview,
+    });
+    if (!result) return conflict('Permit status changed. Refresh and review the permit again.');
+
+    const updatedPermit = await prisma.permitPlanning.findUnique({
+      where: { id: permitId },
       include: {
         user: {
           select: {
             id: true,
             name: true,
             email: true,
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
     return Response.json({
@@ -202,8 +183,7 @@ export async function POST(request, { params }) {
     
     return Response.json({
       success: false,
-      message: 'Failed to submit permit',
-      error: error.message
+      message: 'Failed to submit permit'
     }, { status: 500 });
   }
 }

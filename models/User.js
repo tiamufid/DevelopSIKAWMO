@@ -73,7 +73,7 @@ export class UserModel {
       data: {
         name,
         email,
-        password,
+        password: await bcrypt.hash(password, 10),
         role
       },
       select: {

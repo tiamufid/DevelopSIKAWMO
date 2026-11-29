@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Button from './Button';
 import NotificationToast from './NotificationToast';
+import { apiFetch } from '@/lib/clientApi';
 
 export default function PermitSubmitButton({ permit, user, onSubmit, hideNotification = false }) {
   const [loading, setLoading] = useState(false);
@@ -33,14 +34,12 @@ export default function PermitSubmitButton({ permit, user, onSubmit, hideNotific
         ? `/api/permit-planning/${permit.id}/submit-to-ptwc`
         : `/api/permit-planning/${permit.id}/submit`;
 
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          userId: user.id
-        }),
+        body: JSON.stringify({}),
       });
 
       const result = await response.json();

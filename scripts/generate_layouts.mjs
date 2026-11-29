@@ -191,7 +191,7 @@ function generateLsb() {
   // Header Banner
   c.fillRect(20, 15, 1160, 50, [15, 44, 89, 255]);
   c.drawText('PERTAMINA HULU ENERGI WMO', 40, 24, [255, 255, 255], 2);
-  c.drawText('LSB SITE PLOT PLAN (LOGISTIC SUPPLY BASE)', 40, 42, [255, 204, 0], 2);
+  c.drawText('LSB SITE PLOT PLAN (LAMONGAN SHOREBASE)', 40, 42, [255, 204, 0], 2);
   c.drawText('SHOREBASE & MARINE TERMINAL', 850, 32, [200, 225, 255], 2);
 
   // Compass

@@ -1,72 +1,48 @@
 import { prisma } from '@/lib/prisma';
+import { badRequest, canDeletePermit, conflict, forbidden, notFound, parseId, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
 
 // DELETE - Delete permit (hanya PTWC owner atau ADMIN)
 export async function DELETE(request, { params }) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
+    const auth = await requireApiUser(request, ['PTWC', 'PA', 'ADMIN']);
+    if (auth.response) return auth.response;
+
     const { id } = await params;
-    const url = new URL(request.url);
-    const userId = url.searchParams.get('userId');
+    const permitId = parseId(id);
+    if (!permitId) return badRequest('Invalid permit ID');
 
-    // Validasi input
-    if (!userId) {
-      return Response.json({
-        success: false,
-        message: 'User ID is required'
-      }, { status: 400 });
-    }
-
-    // Validasi user exists
-    const user = await prisma.user.findUnique({
-      where: { id: parseInt(userId) }
-    });
-
-    if (!user) {
-      return Response.json({
-        success: false,
-        message: 'User not found'
-      }, { status: 404 });
-    }
-
-    // Dapatkan permit
     const permit = await prisma.permitPlanning.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: permitId },
       include: {
         user: true
       }
     });
 
     if (!permit) {
-      return Response.json({
-        success: false,
-        message: 'Permit not found'
-      }, { status: 404 });
+      return notFound('Permit not found');
+    }
+    if (!canDeletePermit(auth.user, permit)) {
+      return forbidden('You are not allowed to delete this permit');
     }
 
-    // Hanya permit owner (PTWC/PA) atau admin yang bisa delete
-    if (permit.userId !== parseInt(userId) && user.role !== 'ADMIN') {
-      return Response.json({
-        success: false,
-        message: 'You can only delete your own permits'
-      }, { status: 403 });
-    }
-
-    // Hanya PTWC, PA, atau ADMIN yang bisa delete permit
-    if (user.role !== 'PTWC' && user.role !== 'ADMIN' && user.role !== 'PA') {
-      return Response.json({
-        success: false,
-        message: 'Only PTWC, PA, or ADMIN can delete permits'
-      }, { status: 403 });
-    }
-
-    // Delete permit
-    await prisma.permitPlanning.delete({
-      where: { id: parseInt(id) }
+    const deleted = await prisma.permitPlanning.deleteMany({
+      where: {
+        id: permitId,
+        status: 'DRAFT',
+        lifecycleStatus: 'DRAFT',
+      },
     });
+    if (deleted.count !== 1) {
+      return conflict('Permit changed before deletion. Refresh the permit list.');
+    }
 
     return Response.json({
       success: true,
       message: 'Permit deleted successfully',
-      data: { id: parseInt(id) }
+      data: { id: permitId }
     });
 
   } catch (error) {
@@ -74,8 +50,7 @@ export async function DELETE(request, { params }) {
     
     return Response.json({
       success: false,
-      message: 'Failed to delete permit',
-      error: error.message
+      message: 'Failed to delete permit'
     }, { status: 500 });
   }
 }

@@ -229,7 +229,7 @@ async function main() {
 
   // Create comprehensive permit planning data
   const permits = await Promise.all([
-    // ACTIVE permits (fully approved)
+    // Fully approved permits awaiting their approved validity window
     prisma.permitPlanning.create({
       data: {
         permitNumber: 'SIKA-2025-001',
@@ -256,7 +256,13 @@ async function main() {
           tkiTko: { checked: true, number: 'TKI-UTL-001' },
           other: { checked: false, number: '' }
         }),
-        status: 'ACTIVE',
+        status: 'FULLY_APPROVED',
+        lifecycleStatus: 'APPROVED',
+        approvedValidityStart: getDate(1, 8),
+        approvedValidityEnd: getDate(1, 17),
+        workProgress: 'New Permit',
+        workProgressStatus: 'NEW_PERMIT',
+        progressPercentage: 0,
         aaApprovedBy: aa2.id,
         aaApprovedAt: getDate(-2),
         aaComments: 'Disetujui dengan catatan pastikan LOTO procedure dilaksanakan dengan benar',
@@ -293,7 +299,13 @@ async function main() {
           tkiTko: { checked: true, number: 'TKO-PRC-001' },
           other: { checked: true, number: 'HOT-WORK-002' }
         }),
-        status: 'ACTIVE',
+        status: 'FULLY_APPROVED',
+        lifecycleStatus: 'APPROVED',
+        approvedValidityStart: getDate(2, 6),
+        approvedValidityEnd: getDate(2, 18),
+        workProgress: 'New Permit',
+        workProgressStatus: 'NEW_PERMIT',
+        progressPercentage: 0,
         aaApprovedBy: aa1.id,
         aaApprovedAt: getDate(-1),
         aaComments: 'Disetujui untuk hot work dengan fire watch wajib dan gas monitoring kontinyu',
@@ -332,6 +344,7 @@ async function main() {
           other: { checked: true, number: 'TANK-ENTRY-PERMIT-003' }
         }),
         status: 'PENDING_AA_APPROVAL',
+        lifecycleStatus: 'PENDING_APPROVAL',
         userId: ptwc2.id,
       },
     }),
@@ -363,6 +376,7 @@ async function main() {
           other: { checked: true, number: 'ELECTRICAL-PERMIT-004' }
         }),
         status: 'AA_APPROVED',
+        lifecycleStatus: 'PENDING_APPROVAL',
         aaApprovedBy: aa1.id,
         aaApprovedAt: getDate(-1),
         aaComments: 'Approved dengan catatan pastikan semua sistem electrical ter-isolasi dengan benar',
@@ -398,6 +412,7 @@ async function main() {
           other: { checked: false, number: '' }
         }),
         status: 'DRAFT',
+        lifecycleStatus: 'DRAFT',
         userId: ptwc1.id,
       },
     }),
@@ -430,6 +445,7 @@ async function main() {
           other: { checked: false, number: '' }
         }),
         status: 'REJECTED_BY_AA',
+        lifecycleStatus: 'REJECTED',
         rejectedBy: aa2.id,
         rejectedAt: getDate(-3),
         rejectionReason: 'Safety measures tidak memadai untuk confined space work. Dibutuhkan SCBA, rescue team standby, dan atmospheric monitoring. Silakan revisi JSA dan tambahkan confined space entry permit.',
@@ -465,6 +481,15 @@ async function main() {
           other: { checked: true, number: 'CALIB-CERT-007' }
         }),
         status: 'COMPLETED',
+        lifecycleStatus: 'CLOSED',
+        approvedValidityStart: getDate(-7, 8),
+        approvedValidityEnd: getDate(-7, 16),
+        closedAt: getDate(-7, 16),
+        completionConfirmedAt: getDate(-7, 16),
+        completionConfirmedBy: ptwc2.id,
+        workProgress: 'Completed',
+        workProgressStatus: 'COMPLETED',
+        progressPercentage: 100,
         aaApprovedBy: aa1.id,
         aaApprovedAt: getDate(-10),
         aaComments: 'Approved untuk pekerjaan kalibrasi rutin',

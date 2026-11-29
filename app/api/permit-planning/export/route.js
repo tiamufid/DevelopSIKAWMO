@@ -1,5 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
+import { permitScopeWhere, requireApiUser } from '@/lib/apiSecurity';
+import { runPermitScheduler } from '@/lib/operationalShiftService';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, displayLabel } from '@/lib/permitDisplay';
 
 const WORK_TYPE_NAMES = {
   COLD_WORK: 'General Work (CW)',
@@ -22,6 +25,7 @@ const STATUS_LABELS = {
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
   EXPIRED: 'Expired',
+  CLOSED: 'Closed',
 };
 
 // New time slots: Day (4 slots) + Night (4 slots)
@@ -184,7 +188,7 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
     { width: 10 }, // B  DATE
     { width: 12 }, // C  WORK DURATIONS
     { width: 12 }, // D  PERMIT END DATE
-    { width: 18 }, // E  STATUS PROGRES PERMIT
+    { width: 24 }, // E  STATUS PROGRES PERMIT
     { width: 38 }, // F  WORK DESCRIPTION
     { width: 35 }, // G  STEP OF JOB
     { width: 14 }, // H  LOCATION
@@ -345,7 +349,11 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
       2:  startDateStr,
       3:  durationStr,
       4:  endDateStr,
-      5:  STATUS_LABELS[permit.status] || permit.status || '',
+      5: [
+        `Lifecycle: ${displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}`,
+        `Operational: ${displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}`,
+        STATUS_LABELS[permit.status] || permit.status || '',
+      ].filter(Boolean).join('\n'),
       6:  permit.workDescription || '',
       7:  '', // STEP OF JOB — not stored in system, left blank for manual entry
       8:  location,
@@ -353,7 +361,7 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
       10: '',  // NEW PTW? — blank for manual
       11: '',  // RE-ISSUED PTW?
       12: '',  // RE-ISSUED EXTENSION
-      13: permit.workProgress || '',
+      13: `${permit.workProgress || displayLabel(PROGRESS_LABELS, permit.workProgressStatus)} (${permit.progressPercentage ?? 0}%)${permit.workShift ? ` · ${permit.workShift}` : ''}`,
       14: docs.dispensasi?.checked ? 'Y' : '',
       // cols 15-22: time slots (filled below)
       23: '',
@@ -455,27 +463,17 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
 // GET - Export permit planning to Excel (WORK PLANNING & SCHEDULING FORM layout)
 export async function GET(request) {
   try {
+    const auth = await requireApiUser(request, ['PTWC', 'ADMIN']);
+    if (auth.response) return auth.response;
+
+    await runPermitScheduler(prisma);
+
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-
-    // Hanya PTWC (dan ADMIN) yang boleh export.
-    if (!userId || userId === 'undefined') {
-      return Response.json({ success: false, message: 'User ID is required' }, { status: 400 });
-    }
-    const requester = await prisma.user.findUnique({
-      where: { id: parseInt(userId) },
-      select: { role: true },
-    });
-    if (!requester || !['PTWC', 'ADMIN'].includes(requester.role)) {
-      return Response.json({ success: false, message: 'Hanya PTWC yang boleh export permit.' }, { status: 403 });
-    }
-
     const status = searchParams.get('status');
     const zone = searchParams.get('zone');
     const area = searchParams.get('area') || searchParams.get('areaName');
 
-    const where = {};
-    // Note: userId is used for auth check only — export shows all permits, not just this user's
+    const where = permitScopeWhere(auth.user);
     if (status) where.status = status;
     if (zone) where.zone = zone;
     if (area && area !== 'all') where.areaName = area;
@@ -533,7 +531,6 @@ export async function GET(request) {
     return Response.json({
       success: false,
       message: 'Failed to export permit planning',
-      error: error.message,
     }, { status: 500 });
   }
 }

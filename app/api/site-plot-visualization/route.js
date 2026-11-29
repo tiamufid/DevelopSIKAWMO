@@ -1,18 +1,23 @@
 import { prisma } from '@/lib/prisma';
+import { permitScopeWhere, requireApiUser } from '@/lib/apiSecurity';
+import { runPermitScheduler } from '@/lib/operationalShiftService';
 
 export async function GET(request) {
   try {
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA', 'AA', 'SC']);
+    if (auth.response) return auth.response;
+
+    await runPermitScheduler(prisma);
+
     const { searchParams } = new URL(request.url);
     const zone = searchParams.get('zone');
-    const status = searchParams.get('status');
-    const userId = searchParams.get('userId');
     
-    // Get only ACTIVE permit planning data for visualization (approved by both AA and CC)
+    // Only permits active within approved validity are plotted
     const permitPlannings = await prisma.permitPlanning.findMany({
       where: {
-        status: 'ACTIVE', // Hanya tampilkan permit yang sudah fully approved
-        ...(zone && { zone }),
-        ...(userId && { userId: parseInt(userId) })
+        lifecycleStatus: 'ACTIVE',
+        ...permitScopeWhere(auth.user),
+        ...(zone && { zone })
       },
       include: {
         user: {
@@ -109,18 +114,22 @@ export async function GET(request) {
         statistics: {
           totalPermits: processedPermits.length,
           totalPoints: processedPermits.length,
+          openPermits: processedPermits.filter((permit) => permit.shiftOperationalStatus === 'OPEN' && !permit.lifecycleVerificationRequired).length,
+          awaitingOpening: processedPermits.filter((permit) => permit.shiftOperationalStatus === 'AWAITING_OPENING').length,
+          temporarilyClosed: processedPermits.filter((permit) => permit.shiftOperationalStatus === 'TEMPORARILY_CLOSED').length,
+          awaitingReissuance: processedPermits.filter((permit) => permit.shiftOperationalStatus === 'AWAITING_REISSUANCE').length,
+          verificationRequired: processedPermits.filter((permit) => permit.lifecycleVerificationRequired).length,
           zoneCount: Object.keys(groupedByZone).length
         },
         zoneDefinitions
       }
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Error fetching site plot visualization:', error);
     
     return Response.json({
       success: false,
-      message: 'Failed to fetch site plot visualization',
-      error: error.message
+      message: 'Failed to fetch site plot visualization'
     }, { status: 500 });
   }
 }

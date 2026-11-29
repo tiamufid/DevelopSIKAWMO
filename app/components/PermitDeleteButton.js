@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Button from './Button';
 import NotificationToast from './NotificationToast';
 import ConfirmModal from './ConfirmModal';
+import { apiFetch } from '@/lib/clientApi';
 
 export default function PermitDeleteButton({ permit, user, onDelete, hideNotification = false }) {
   const [loading, setLoading] = useState(false);
@@ -20,7 +21,7 @@ export default function PermitDeleteButton({ permit, user, onDelete, hideNotific
 
     setLoading(true);
     try {
-      const response = await fetch(`/api/permit-planning/${permit.id}/delete?userId=${user.id}`, {
+      const response = await apiFetch(`/api/permit-planning/${permit.id}/delete`, {
         method: 'DELETE',
       });
 

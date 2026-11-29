@@ -1,13 +1,16 @@
 import { prisma } from '@/lib/prisma';
+import { permitScopeWhere, requireApiUser } from '@/lib/apiSecurity';
+import { runPermitScheduler } from '@/lib/operationalShiftService';
 
 // GET - Mendapatkan statistik dashboard
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-    
-    // Base query condition
-    const where = userId && userId !== 'undefined' ? { userId: parseInt(userId) } : {};
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA', 'AA', 'SC']);
+    if (auth.response) return auth.response;
+
+    await runPermitScheduler(prisma);
+
+    const where = permitScopeWhere(auth.user);
     
     // Get permit statistics
     const [
@@ -18,19 +21,19 @@ export async function GET(request) {
       recentActivities,
       totalUsers
     ] = await Promise.all([
-      // Active permits (FULLY_APPROVED and ACTIVE status)
+      // Active only within approved validity; Fully Approved has not activated yet
       prisma.permitPlanning.count({
         where: {
           ...where,
-          status: { in: ['FULLY_APPROVED', 'ACTIVE'] }
+          lifecycleStatus: 'ACTIVE'
         }
       }),
       
-      // Completed permits
+      // Permanently closed permits
       prisma.permitPlanning.count({
         where: {
           ...where,
-          status: 'COMPLETED'
+          lifecycleStatus: 'CLOSED'
         }
       }),
       
@@ -38,16 +41,15 @@ export async function GET(request) {
       prisma.permitPlanning.count({
         where: {
           ...where,
-          status: { in: ['SUBMITTED', 'PENDING_AA_APPROVAL', 'PENDING_SC_APPROVAL', 'AA_APPROVED'] }
+          lifecycleStatus: 'PENDING_APPROVAL'
         }
       }),
       
-      // Expired permits (end date passed but not completed)
+      // Expired permits
       prisma.permitPlanning.count({
         where: {
           ...where,
-          endDate: { lt: new Date() },
-          status: { notIn: ['COMPLETED', 'CANCELLED'] }
+          lifecycleStatus: 'EXPIRED'
         }
       }),
       
@@ -66,7 +68,7 @@ export async function GET(request) {
       }),
       
       // Total users count (if admin)
-      userId ? null : prisma.user.count()
+      auth.user.role === 'ADMIN' ? prisma.user.count() : null
     ]);
     
     // Format recent activities
@@ -74,33 +76,41 @@ export async function GET(request) {
       let action, type;
       const timeAgo = getTimeAgo(permit.updatedAt);
       
-      switch (permit.status) {
-        case 'FULLY_APPROVED':
-        case 'ACTIVE':
-          action = `Permit ${permit.workType || 'Work'} disetujui`;
+      switch (permit.lifecycleStatus) {
+        case 'APPROVED':
+          action = `Permit ${permit.workType || 'Work'} fully approved; menunggu masa berlaku`;
           type = 'success';
           break;
-        case 'PENDING_AA_APPROVAL':
-        case 'PENDING_SC_APPROVAL':
-        case 'AA_APPROVED':
+        case 'ACTIVE':
+          action = `Permit ${permit.workType || 'Work'} aktif dalam masa berlaku`;
+          type = 'success';
+          break;
+        case 'PENDING_APPROVAL':
           action = `Permit ${permit.workType || 'Work'} dalam review`;
           type = 'warning';
           break;
-        case 'COMPLETED':
-          action = `Permit ${permit.workType || 'Work'} selesai`;
+        case 'CLOSED':
+          action = `Permit ${permit.workType || 'Work'} ditutup permanen`;
           type = 'info';
           break;
-        case 'SUBMITTED':
-          action = `Permit ${permit.workType || 'Work'} diajukan`;
-          type = 'default';
+        case 'EXPIRED':
+          action = `Permit ${permit.workType || 'Work'} kedaluwarsa`;
+          type = 'error';
           break;
-        case 'REJECTED_BY_AA':
-        case 'REJECTED_BY_SC':
+        case 'CANCELLED':
+          action = `Permit ${permit.workType || 'Work'} dibatalkan`;
+          type = 'error';
+          break;
+        case 'REJECTED':
           action = `Permit ${permit.workType || 'Work'} ditolak`;
           type = 'error';
           break;
+        case 'DRAFT':
+          action = `Permit ${permit.workType || 'Work'} dibuat atau diajukan ke PTWC`;
+          type = 'default';
+          break;
         default:
-          action = `Permit ${permit.workType || 'Work'} dibuat`;
+          action = `Permit ${permit.workType || 'Work'} diperbarui`;
           type = 'default';
       }
       
@@ -133,8 +143,7 @@ export async function GET(request) {
     
     return Response.json({
       success: false,
-      message: 'Failed to fetch dashboard statistics',
-      error: error.message
+      message: 'Failed to fetch dashboard statistics'
     }, { status: 500 });
   }
 }

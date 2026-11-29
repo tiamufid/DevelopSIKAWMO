@@ -3,6 +3,14 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import withAuth from "../components/withAuth";
+import { apiFetch } from "@/lib/clientApi";
+import {
+  LIFECYCLE_LABELS,
+  OPERATIONAL_LABELS,
+  PROGRESS_LABELS,
+  displayLabel,
+  formatWibDateTime,
+} from "@/lib/permitDisplay";
 import {
   AREA_HIERARCHY,
   getAreaList,
@@ -14,8 +22,10 @@ import {
   parseLocationFromPermit
 } from "@/lib/areaHierarchy";
 
+const AREA_CONFIGS = AREA_HIERARCHY;
+
 function SitePlotPlans() {
-  const [selectedPoint, setSelectedPoint] = useState(null);
+  const [selectedPointId, setSelectedPointId] = useState(null);
   const [selectedFilter, setSelectedFilter] = useState("all");
   const [selectedArea, setSelectedArea] = useState("ORF"); // ORF, WEST, EAST, FSO, LSB, ALL
   const [selectedFacility, setSelectedFacility] = useState("ORF");
@@ -23,11 +33,12 @@ function SitePlotPlans() {
   const [selectedZone, setSelectedZone] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [plotPoints, setPlotPoints] = useState([]);
+  const selectedPoint = plotPoints.find((point) => point.id === selectedPointId);
   const [loading, setLoading] = useState(true);
 
   const handleSelectArea = (areaId) => {
     setSelectedArea(areaId);
-    setSelectedPoint(null);
+    setSelectedPointId(null);
     if (areaId === "ALL") return;
 
     const facilities = getFacilitiesByArea(areaId);
@@ -41,7 +52,7 @@ function SitePlotPlans() {
 
   const handleSelectFacility = (facId) => {
     setSelectedFacility(facId);
-    setSelectedPoint(null);
+    setSelectedPointId(null);
 
     const decks = getDecksByFacility(selectedArea, facId);
     const firstDeck = decks[0]?.id || "DEFAULT";
@@ -50,7 +61,7 @@ function SitePlotPlans() {
 
   const handleSelectDeck = (deckId) => {
     setSelectedDeck(deckId);
-    setSelectedPoint(null);
+    setSelectedPointId(null);
   };
 
   const currentLayout = selectedArea !== "ALL"
@@ -80,130 +91,74 @@ function SitePlotPlans() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const userData = JSON.parse(localStorage.getItem("user") || "{}");
 
-      console.log('📊 Fetching permit data for user:', userData);
+      console.log('📊 Fetching active permit data for the site plot');
 
-      // Fetch only permit planning data
-      const permitResponse = await fetch(
-        `/api/permit-planning?userId=${userData.id}`
-      );
+      const permitResponse = await apiFetch('/api/site-plot-visualization', { cache: 'no-store' });
       const permitResult = await permitResponse.json();
 
       console.log('📋 API Response:', permitResult);
 
       if (permitResult.success) {
-        console.log(`📦 Total permits from API: ${permitResult.data.length}`);
-        
-        // Filter fully approved and active permits
-        const approvedPermits = permitResult.data.filter((permit) => {
-          return permit.status === 'FULLY_APPROVED' || permit.status === 'ACTIVE';
-        });
-        
-        console.log(`✅ Fully approved and active permits: ${approvedPermits.length} of ${permitResult.data.length}`);
-        
-        // Convert approved permit data to plot points format and filter out old permits
-        const convertedPermits = approvedPermits
-          .map((permit) => {
-            console.log(`🔍 Processing permit ${permit.id}:`, {
-              status: permit.status,
-              startDate: permit.startDate,
-              endDate: permit.endDate,
-              coordinates: permit.coordinates,
-              zone: permit.zone
-            });
-            
-            const coords = parseCoordinates(permit.coordinates, permit.zone);
-            
-            // Check if permit is currently running based on dates
-            const currentDate = new Date();
-            const startDate = new Date(permit.startDate);
-            const endDate = new Date(permit.endDate);
-            
-            console.log(`📅 Date comparison for permit ${permit.id}:`, {
-              current: currentDate.toISOString().split('T')[0],
-              start: startDate.toISOString().split('T')[0],
-              end: endDate.toISOString().split('T')[0]
-            });
-            
-            // Set time to beginning of day for proper date comparison
-            currentDate.setHours(0, 0, 0, 0);
-            startDate.setHours(0, 0, 0, 0);
-            endDate.setHours(23, 59, 59, 999);
-            
-            // Calculate days since end date
-            const daysSinceEnd = Math.floor((currentDate - endDate) / (1000 * 60 * 60 * 24));
-            
-            console.log(`⏰ Days since end for permit ${permit.id}: ${daysSinceEnd}`);
-            
-            // Hide permit if it's 1 day or more past end date, BUT keep ACTIVE permits visible
-            if (daysSinceEnd >= 1 && permit.status !== 'ACTIVE') {
-              console.log(`❌ Filtering out permit ${permit.id} - too old (non-ACTIVE permit)`);
-              return null; // Will be filtered out
-            }
-            
-            // Log ACTIVE permits that are being kept visible despite being past end date
-            if (permit.status === 'ACTIVE' && daysSinceEnd >= 1) {
-              console.log(`🟢 Keeping ACTIVE permit ${permit.id} visible despite being ${daysSinceEnd} days past end date`);
-            }
-            
-            let dynamicStatus = permit.status.toLowerCase();
-            
-            // Only modify status for date-based logic if permit is FULLY_APPROVED or ACTIVE
-            if (permit.status === 'FULLY_APPROVED' || permit.status === 'ACTIVE') {
-              // Determine status based on date range
-              if (currentDate >= startDate && currentDate <= endDate) {
-                dynamicStatus = 'running';
-                console.log(`🏃 Permit ${permit.id} set to RUNNING`);
-              } else if (currentDate > endDate) {
-                // If current date is past end date, mark as completed
-                dynamicStatus = 'completed';
-                console.log(`✅ Permit ${permit.id} set to COMPLETED`);
-              } else if (currentDate < startDate) {
-                // If current date is before start date, keep as approved but pending start
-                dynamicStatus = 'pending';
-                console.log(`⏳ Permit ${permit.id} set to PENDING (approved but not started)`);
-              }
-            } else if (permit.status === 'AA_APPROVED') {
-              // AA approved permits are shown but marked as waiting for SC approval
-              dynamicStatus = 'pending';
-              console.log(`⏳ Permit ${permit.id} - AA approved, waiting for SC approval`);
-            }
+        const permits = permitResult.data.allPoints;
+        console.log(`📦 Total active permits from API: ${permits.length}`);
 
+        // The API returns only permits whose authoritative lifecycle is ACTIVE.
+        const convertedPermits = permits
+          .filter((permit) => permit.lifecycleStatus === 'ACTIVE')
+          .map((permit) => {
+            const coords = parseCoordinates(permit.coordinates, permit.zone);
             const result = {
               id: permit.id,
               x: coords.x,
               y: coords.y,
               type: getPermitTypeCode(permit.workType),
-              status: dynamicStatus,
-              originalStatus: permit.status, // Keep original status for reference
+              status: permit.lifecycleVerificationRequired
+                ? 'verification-required'
+                : {
+                    OPEN: 'running',
+                    AWAITING_OPENING: 'awaiting-opening',
+                    TEMPORARILY_CLOSED: 'temporarily-closed',
+                    AWAITING_REISSUANCE: 'awaiting-reissuance',
+                    NOT_APPLICABLE: 'not-applicable',
+                    NOT_OPENED: 'not-opened',
+                    CLOSED: 'closed',
+                  }[permit.shiftOperationalStatus] || 'verification-required',
+              originalStatus: permit.status,
+              lifecycleStatus: permit.lifecycleStatus,
+              shiftOperationalStatus: permit.shiftOperationalStatus,
+              lifecycleVerificationRequired: permit.lifecycleVerificationRequired,
+              lifecycleVerificationReason: permit.lifecycleVerificationReason,
+              workProgressStatus: permit.workProgressStatus,
+              progressPercentage: permit.progressPercentage ?? 0,
+              workShift: permit.workShift,
               permitNumber: permit.permitNumber,
               location: permit.workLocation,
               description: permit.workDescription,
               startDate: permit.startDate,
               endDate: permit.endDate,
+              approvedValidityStart: permit.approvedValidityStart,
+              approvedValidityEnd: permit.approvedValidityEnd,
               startTime: new Date(permit.startDate).toLocaleDateString("id-ID", {
                 day: "2-digit",
-              month: "2-digit", 
-              year: "numeric"
-            }),
-            endTime: new Date(permit.endDate).toLocaleDateString("id-ID", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric"
-            }),
-            performingAuthority: permit.performingAuthority || "N/A",
-            zone: permit.zone,
-            areaName: permit.areaName || "ORF", // Default ke ORF jika belum ada
-            area: permit.zone, // Add this for area filtering to work
-            company: permit.company,
-            riskLevel: permit.riskLevel,
-          };
-          
-          console.log(`✨ Final permit object ${permit.id}:`, result);
-          return result;
-        })
-        .filter(permit => permit !== null); // Remove permits that are more than 1 day past end date
+                month: "2-digit",
+                year: "numeric"
+              }),
+              endTime: new Date(permit.endDate).toLocaleDateString("id-ID", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric"
+              }),
+              performingAuthority: permit.performingAuthority || "N/A",
+              zone: permit.zone,
+              areaName: permit.areaName || "ORF",
+              area: permit.zone,
+              company: permit.company,
+              riskLevel: permit.riskLevel,
+            };
+
+            return result;
+          });
 
         console.log(`🎯 Final converted permits: ${convertedPermits.length}`);
         console.log('📍 Plot points to display:', convertedPermits);
@@ -363,12 +318,13 @@ function SitePlotPlans() {
   };
 
   const getPointColor = (type, status) => {
-    // First check status for special cases
-    if (status === "cancelled") {
-      return "#6B7280"; // gray for cancelled
+    if (status === "cancelled" || status === "closed" || status === "not-applicable") {
+      return "#6B7280";
     }
-    
-    // For active permits, add slight transparency or different shade based on status
+    if (status === "verification-required" || status === "not-opened") {
+      return "#9CA3AF";
+    }
+
     let baseColor;
     switch (type) {
       case "HW":
@@ -388,12 +344,12 @@ function SitePlotPlans() {
     }
     
     // Modify color based on status
-    if (status === "pending") {
-      // Add transparency to pending permits
-      return baseColor + "CC"; // Add transparency
+    if (status === "pending" || status === "awaiting-opening" || status === "awaiting-reissuance") {
+      return baseColor + "CC";
     } else if (status === "completed") {
-      // Make completed permits slightly darker
       return baseColor + "DD";
+    } else if (status === "temporarily-closed") {
+      return baseColor + "99";
     }
     
     return baseColor; // running permits use full color
@@ -438,14 +394,18 @@ function SitePlotPlans() {
 
     // 4. Filter by Status
     if (selectedStatus !== "all") {
-      filtered = filtered.filter((point) => point.status === selectedStatus);
+      if (selectedStatus === "active") {
+        filtered = filtered.filter((point) => point.lifecycleStatus === "ACTIVE");
+      } else {
+        filtered = filtered.filter((point) => point.status === selectedStatus);
+      }
     }
 
     return filtered;
   };
 
   const handlePointClick = (point) => {
-    setSelectedPoint(point);
+    setSelectedPointId(point.id);
   };
 
   const filterOptions = [
@@ -471,10 +431,17 @@ function SitePlotPlans() {
 
   const statusOptions = [
     { value: "all", label: "Semua Status", color: "#6B7280" },
-    { value: "pending", label: "Pending", color: "#F59E0B" },
-    { value: "running", label: "Running", color: "#22C55E" },
-    { value: "completed", label: "Completed", color: "#3B82F6" },
-    { value: "cancelled", label: "Cancelled", color: "#EF4444" },
+    { value: "active", label: "Active (Lifecycle)", color: "#22C55E" },
+    { value: "running", label: "Open", color: "#22C55E" },
+    { value: "awaiting-opening", label: "Awaiting Opening", color: "#F59E0B" },
+    { value: "temporarily-closed", label: "Temporarily Closed", color: "#F97316" },
+    { value: "awaiting-reissuance", label: "Awaiting Re-Issuance", color: "#D97706" },
+    { value: "verification-required", label: "Verification Required", color: "#9CA3AF" },
+    { value: "not-applicable", label: "Not Applicable", color: "#6B7280" },
+    { value: "not-opened", label: "Not Opened", color: "#9CA3AF" },
+    { value: "pending", label: "Pending (Legacy)", color: "#F59E0B" },
+    { value: "completed", label: "Completed (Legacy)", color: "#3B82F6" },
+    { value: "cancelled", label: "Cancelled (Legacy)", color: "#EF4444" },
   ];
 
   if (loading) {
@@ -503,7 +470,7 @@ function SitePlotPlans() {
                   Site Plot Plans
                 </h1>
                 <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide bg-primary/10 text-primary border border-primary/20">
-                  {selectedArea === "all" ? "Semua Area" : AREA_CONFIGS[selectedArea]?.fullName || selectedArea}
+                  {selectedArea === "ALL" ? "Semua Area" : AREA_CONFIGS[selectedArea]?.fullName || selectedArea}
                 </span>
               </div>
               <p className="text-gray-600 text-sm mt-1">
@@ -513,7 +480,7 @@ function SitePlotPlans() {
             <div className="flex items-center gap-6 self-end md:self-auto">
               <div className="text-right">
                 <div className="text-sm font-semibold text-gray-700">
-                  {selectedArea === "all" ? "PHE WMO (Semua Area)" : AREA_CONFIGS[selectedArea]?.tagline || `${selectedArea} PHE WMO`}
+                  {selectedArea === "ALL" ? "PHE WMO (Semua Area)" : AREA_CONFIGS[selectedArea]?.tagline || `${selectedArea} PHE WMO`}
                 </div>
                 <div className="mt-1">
                   <span className="text-xs text-gray-500">Permit Aktif di Area</span>
@@ -539,13 +506,12 @@ function SitePlotPlans() {
               {Object.keys(AREA_CONFIGS).map((areaKey) => {
                 const conf = AREA_CONFIGS[areaKey];
                 const isSelected = selectedArea === areaKey;
-                const areaPermitsCount = plotPoints.filter(p => (p.areaName || "ORF") === areaKey).length;
+                const areaPermitsCount = plotPoints.filter(p => (p.areaName || "ORF").toUpperCase() === areaKey.toUpperCase()).length;
                 return (
                   <button
                     key={areaKey}
                     onClick={() => {
-                      setSelectedArea(areaKey);
-                      setSelectedPoint(null);
+                      handleSelectArea(areaKey);
                     }}
                     className={`flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-medium transition-all cursor-pointer ${
                       isSelected
@@ -574,11 +540,10 @@ function SitePlotPlans() {
               {/* Option to view All Areas */}
               <button
                 onClick={() => {
-                  setSelectedArea("all");
-                  setSelectedPoint(null);
+                  handleSelectArea("ALL");
                 }}
                 className={`flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-medium transition-all cursor-pointer ${
-                  selectedArea === "all"
+                  selectedArea === "ALL"
                     ? "bg-gray-900 text-white shadow-md ring-2 ring-gray-400 border-transparent"
                     : "bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200"
                 }`}
@@ -587,13 +552,13 @@ function SitePlotPlans() {
                   <span className="text-lg">🌐</span>
                   <div className="text-left">
                     <div className="font-bold leading-tight">Semua Area</div>
-                    <div className={`text-[10px] leading-tight ${selectedArea === "all" ? "text-white/80" : "text-gray-500"}`}>
+                    <div className={`text-[10px] leading-tight ${selectedArea === "ALL" ? "text-white/80" : "text-gray-500"}`}>
                       Semua Wilayah
                     </div>
                   </div>
                 </div>
                 <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                  selectedArea === "all" ? "bg-white/20 text-white" : "bg-gray-200 text-gray-700"
+                  selectedArea === "ALL" ? "bg-white/20 text-white" : "bg-gray-200 text-gray-700"
                 }`}>
                   {plotPoints.length}
                 </span>
@@ -601,6 +566,31 @@ function SitePlotPlans() {
             </div>
           </div>
         </div>
+
+        {(availableFacilities.length > 1 || availableDecks.length > 1) && (
+          <div className="mb-4 flex flex-wrap gap-4">
+            {availableFacilities.length > 1 && (
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                Fasilitas
+                <select value={selectedFacility} onChange={(event) => handleSelectFacility(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                  {availableFacilities.map((facility) => (
+                    <option key={facility.id} value={facility.id}>{facility.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {availableDecks.length > 1 && (
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                Deck
+                <select value={selectedDeck} onChange={(event) => handleSelectDeck(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                  {availableDecks.map((deck) => (
+                    <option key={deck.id} value={deck.id}>{deck.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
 
         {/* 2 Column Layout */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 h-[calc(100vh-250px)]">
@@ -611,7 +601,7 @@ function SitePlotPlans() {
               <div className="mb-6">
                 <div className="flex justify-between items-center mb-4">
                   <h2 className="text-xl font-semibold text-quaternary">
-                    Layout Denah Site: {selectedArea === "all" ? "Semua Area" : `${selectedArea} (${AREA_CONFIGS[selectedArea]?.fullName})`}
+                    Layout Denah Site: {selectedArea === "ALL" ? "Semua Area" : `${selectedArea} (${AREA_CONFIGS[selectedArea]?.fullName})`}
                   </h2>
                   <button
                     onClick={fetchData}
@@ -722,20 +712,20 @@ function SitePlotPlans() {
                     </h3>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full bg-opacity-100" style={{ backgroundColor: "#22C55E" }}></div>
-                        <span>Running (Full Color)</span>
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#22C55E" }}></div>
+                        <span>Open (Full Color)</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full bg-opacity-80" style={{ backgroundColor: "#F59E0BCC" }}></div>
-                        <span>Pending (Transparent)</span>
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#F59E0BCC" }}></div>
+                        <span>Awaiting Opening / Re-Issuance</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#3B82F6DD" }}></div>
-                        <span>Completed (Darker)</span>
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: "#3B82F699" }}></div>
+                        <span>Temporarily Closed</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="w-3 h-3 rounded-full bg-gray-400"></div>
-                        <span>Cancelled (Gray)</span>
+                        <span>Verification Required / N/A</span>
                       </div>
                     </div>
                   </div>
@@ -750,22 +740,14 @@ function SitePlotPlans() {
                     <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-sm px-3 py-1.5 rounded-lg shadow-sm border border-gray-200 z-10 flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse"></span>
                       <span className="text-xs font-bold text-gray-800">
-                        {selectedArea === "all"
+                        {selectedArea === "ALL"
                           ? "Semua Area PHE WMO"
                           : `${selectedArea} - ${AREA_CONFIGS[selectedArea]?.fullName || selectedArea}`}
                       </span>
                     </div>
 
                     <Image
-                      src={
-                        selectedArea === "LSB"
-                          ? "/images/layout-lsb.png"
-                          : selectedArea === "East"
-                          ? "/images/layout-east.png"
-                          : selectedArea === "West"
-                          ? "/images/layout-west.png"
-                          : "/images/layout-orf.png"
-                      }
+                      src={currentLayoutImage}
                       alt={`${selectedArea} Site Plot Plan Layout`}
                       width={1200}
                       height={800}
@@ -831,7 +813,7 @@ function SitePlotPlans() {
                 </div>
                 <div>
                   <label className="text-sm font-medium text-gray-500">
-                    Status
+                    Lifecycle Status
                   </label>
                   <div
                     className={`inline-block px-3 py-1 rounded-full text-xs font-medium mt-1 ${
@@ -848,17 +830,7 @@ function SitePlotPlans() {
                         : "bg-gray-100 text-gray-800"
                     }`}
                   >
-                    {selectedPoint.status === "active"
-                      ? "Aktif"
-                      : selectedPoint.status === "running"
-                      ? "On Progress"
-                      : selectedPoint.status === "pending"
-                      ? "Menunggu"
-                      : selectedPoint.status === "completed"
-                      ? "Selesai"
-                      : selectedPoint.status === "cancelled"
-                      ? "Dibatalkan"
-                      : "Selesai"}
+                    {displayLabel(LIFECYCLE_LABELS, selectedPoint.lifecycleStatus)}
                   </div>
                 </div>
                 
@@ -875,7 +847,45 @@ function SitePlotPlans() {
                   >
                     {selectedPoint.originalStatus === "FULLY_APPROVED"
                       ? "Fully Approved"
-                      : selectedPoint.originalStatus}
+                      : selectedPoint.originalStatus?.replaceAll('_', ' ') || '—'}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-gray-500">
+                    Shift Operational Status
+                  </label>
+                  <div className="mt-1 font-medium">
+                    {selectedPoint.lifecycleVerificationRequired
+                      ? 'Verification Required'
+                      : displayLabel(OPERATIONAL_LABELS, selectedPoint.shiftOperationalStatus)}
+                    {selectedPoint.lifecycleVerificationRequired && (
+                      <p className="mt-1 text-xs font-normal text-red-700">{selectedPoint.lifecycleVerificationReason || 'Status operasional perlu diverifikasi.'}</p>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-gray-500">
+                    Work Progress
+                  </label>
+                  <div className="mt-1 font-medium">
+                    {selectedPoint.progressPercentage ?? 0}% · {displayLabel(PROGRESS_LABELS, selectedPoint.workProgressStatus)}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-gray-500">
+                    Work Shift
+                  </label>
+                  <div className="mt-1 font-medium">
+                    {selectedPoint.workShift || '—'}
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-gray-500">
+                    Approved Validity
+                  </label>
+                  <div className="mt-1 text-sm font-medium">
+                    {formatWibDateTime(selectedPoint.approvedValidityStart)} – {formatWibDateTime(selectedPoint.approvedValidityEnd)}
                   </div>
                 </div>
               </div>
@@ -938,6 +948,10 @@ function SitePlotPlans() {
                 </label>
                 <div className="font-medium mt-1">{selectedPoint.location}</div>
               </div>
+
+              <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                Status operasional pada peta bukan konfirmasi keselamatan, isolasi, atau bukti bahwa pekerjaan sedang berjalan.
+              </p>
 
               <div>
                 <label className="text-sm font-medium text-gray-500">
@@ -1079,44 +1093,24 @@ function SitePlotPlans() {
                   </div>
 
                   <div className="pt-4 border-t">
+                    {[
+                      ['Active (Lifecycle)', (point) => point.lifecycleStatus === 'ACTIVE', 'text-green-600'],
+                      ['Open', (point) => point.shiftOperationalStatus === 'OPEN', 'text-green-600'],
+                      ['Awaiting Opening', (point) => point.shiftOperationalStatus === 'AWAITING_OPENING', 'text-yellow-600'],
+                      ['Temporarily Closed', (point) => point.shiftOperationalStatus === 'TEMPORARILY_CLOSED', 'text-orange-600'],
+                      ['Awaiting Re-Issuance', (point) => point.shiftOperationalStatus === 'AWAITING_REISSUANCE', 'text-amber-600'],
+                    ].map(([label, predicate, color]) => (
+                      <div key={label} className="flex justify-between items-center py-2">
+                        <span className="text-sm text-gray-600">{label}</span>
+                        <span className={`font-semibold ${color}`}>{getFilteredPoints().filter(predicate).length}</span>
+                      </div>
+                    ))}
                     <div className="flex justify-between items-center py-2">
-                      <span className="text-sm text-gray-600">Aktif</span>
-                      <span className="font-semibold text-green-600">
-                        {
-                          getFilteredPoints().filter(
-                            (p) => p.status === "active"
-                          ).length
-                        }
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center py-2">
-                      <span className="text-sm text-gray-600">On Progress</span>
-                      <span className="font-semibold text-green-600">
-                        {
-                          getFilteredPoints().filter(
-                            (p) => p.status === "running"
-                          ).length
-                        }
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center py-2">
-                      <span className="text-sm text-gray-600">Menunggu</span>
-                      <span className="font-semibold text-yellow-600">
-                        {
-                          getFilteredPoints().filter(
-                            (p) => p.status === "pending"
-                          ).length
-                        }
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center py-2">
-                      <span className="text-sm text-gray-600">Selesai</span>
-                      <span className="font-semibold text-gray-600">
-                        {
-                          getFilteredPoints().filter(
-                            (p) => p.status === "completed"
-                          ).length
-                        }
+                      <span className="text-sm text-gray-600">Rata-rata Progress</span>
+                      <span className="font-semibold text-quaternary">
+                        {getFilteredPoints().length
+                          ? Math.round(getFilteredPoints().reduce((sum, point) => sum + Number(point.progressPercentage || 0), 0) / getFilteredPoints().length)
+                          : 0}%
                       </span>
                     </div>
                   </div>

@@ -5,10 +5,13 @@ import SitePlotVisualization from '../components/SitePlotVisualization';
 import Button from '../components/Button';
 import NotificationToast from '../components/NotificationToast';
 import ConfirmModal from '../components/ConfirmModal';
+import PermitOperationalPanel from '../components/PermitOperationalPanel';
 import LoadingSpinner from '../components/LoadingSpinner';
 import withAuth from '../components/withAuth';
+import { apiFetch } from '@/lib/clientApi';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel } from '@/lib/permitDisplay';
 
-function PermitPlanning() {
+function PermitPlanning({ user }) {
   const [permits, setPermits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -32,6 +35,10 @@ function PermitPlanning() {
   const [savingProgress, setSavingProgress] = useState(false);
 
   useEffect(() => {
+    setCurrentUser(user);
+  }, [user]);
+
+  useEffect(() => {
     fetchPermits();
   }, []);
 
@@ -46,9 +53,7 @@ function PermitPlanning() {
   const fetchPermits = async () => {
     try {
       setLoading(true);
-      const userData = JSON.parse(localStorage.getItem('user') || '{}');
-      setCurrentUser(userData);
-      const response = await fetch(`/api/permit-planning?userId=${userData.id}&role=${userData.role}`);
+      const response = await apiFetch('/api/permit-planning', { cache: 'no-store' });
       const result = await response.json();
       
       if (result.success) {
@@ -108,7 +113,7 @@ function PermitPlanning() {
     if (!permitToDelete) return;
     
     try {
-      const response = await fetch(`/api/permit-planning/${permitToDelete.id}`, {
+      const response = await apiFetch(`/api/permit-planning/${permitToDelete.id}`, {
         method: 'DELETE'
       });
       
@@ -149,15 +154,13 @@ function PermitPlanning() {
   const handleExport = async () => {
     try {
       setExporting(true);
-      const userData = JSON.parse(localStorage.getItem('user') || '{}');
       const params = new URLSearchParams();
-      if (userData.id) params.set('userId', userData.id);
       if (filterArea) params.set('area', filterArea);
       if (filterStatus && !['APPROVED_ALL', 'REJECTED_ALL'].includes(filterStatus)) {
         params.set('status', filterStatus);
       }
 
-      const response = await fetch(`/api/permit-planning/export?${params.toString()}`);
+      const response = await apiFetch(`/api/permit-planning/export?${params.toString()}`);
       if (!response.ok) {
         const result = await response.json().catch(() => null);
         showNotification(result?.message || 'Export failed. No permits match the current filters.', 'error');
@@ -193,6 +196,7 @@ function PermitPlanning() {
       REJECTED_BY_AA: 'bg-primary text-white',
       REJECTED_BY_SC: 'bg-primary text-white',
       COMPLETED: 'bg-quaternary text-white',
+      CLOSED: 'bg-quaternary text-white',
       CANCELLED: 'bg-gray-400 text-white',
       EXPIRED: 'bg-gray-400 text-white',
       // Legacy status values for backward compatibility
@@ -211,6 +215,7 @@ function PermitPlanning() {
       REJECTED_BY_AA: 'Rejected by AA',
       REJECTED_BY_SC: 'Rejected by SC',
       COMPLETED: 'Completed',
+      CLOSED: 'Closed',
       CANCELLED: 'Cancelled',
       EXPIRED: 'Expired',
       // Legacy status values
@@ -244,6 +249,8 @@ function PermitPlanning() {
   const canEditPermit = (permit) => {
     if (!currentUser || !permit) return false;
     if (permit.workProgress === 'Completed') return false;
+    if (['CLOSED', 'EXPIRED', 'CANCELLED', 'REJECTED_BY_AA', 'REJECTED_BY_SC'].includes(permit.status)) return false;
+    if (['CLOSED', 'EXPIRED', 'CANCELLED', 'REJECTED'].includes(permit.lifecycleStatus)) return false;
     if (currentUser.role === 'ADMIN') return true;
     if (currentUser.role === 'PTWC' && permit.status === 'PENDING_PTWC') return true;
     return Number(permit.userId) === Number(currentUser.id)
@@ -253,11 +260,14 @@ function PermitPlanning() {
 
   const canEditWorkProgress = (permit) => {
     if (!currentUser || !permit) return false;
+    if (['DAY', 'NIGHT'].includes(permit.workShift)) return false;
     if (!['PTWC', 'ADMIN'].includes(currentUser.role)) return false;
-    if (permit.workProgress === 'Completed') return false;
-    const inactiveStatuses = ['DRAFT', 'REJECTED_BY_AA', 'REJECTED_BY_SC', 'CANCELLED', 'EXPIRED'];
-    if (currentUser.role !== 'ADMIN' && inactiveStatuses.includes(permit.status)) return false;
-    return true;
+    if (permit.lifecycleStatus !== 'ACTIVE') return false;
+    if (permit.workProgress === 'Completed' || permit.workProgressStatus === 'COMPLETED') return false;
+    if (currentUser.role === 'ADMIN') return true;
+    return Number(permit.userId) === Number(currentUser.id)
+      || Number(permit.ptwcAssignedBy) === Number(currentUser.id)
+      || (permit.status === 'PENDING_PTWC' && permit.user?.role === 'PA');
   };
 
   const handleOpenProgressModal = (permit) => {
@@ -270,11 +280,10 @@ function PermitPlanning() {
     if (!progressPermit || !currentUser?.id) return;
     setSavingProgress(true);
     try {
-      const response = await fetch(`/api/permit-planning/${progressPermit.id}/work-progress`, {
+      const response = await apiFetch(`/api/permit-planning/${progressPermit.id}/work-progress`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: currentUser.id,
           workProgress: progressValue,
         }),
       });
@@ -283,9 +292,9 @@ function PermitPlanning() {
         showNotification(result.message || 'Gagal memperbarui work progress', 'error');
         return;
       }
-      setPermits((prev) => prev.map((p) => (p.id === result.data.id ? { ...p, workProgress: result.data.workProgress } : p)));
+      setPermits((prev) => prev.map((p) => (p.id === result.data.id ? { ...p, ...result.data } : p)));
       if (selectedPermit?.id === result.data.id) {
-        setSelectedPermit((prev) => ({ ...prev, workProgress: result.data.workProgress }));
+        setSelectedPermit((prev) => ({ ...prev, ...result.data }));
       }
       showNotification(`Work progress diperbarui ke "${result.data.workProgress}"`, 'success');
       setProgressPermit(null);
@@ -312,14 +321,15 @@ function PermitPlanning() {
     );
   };
 
-  const canDeletePermit = (permit) => currentUser?.role === 'ADMIN'
-    || (Number(permit?.userId) === Number(currentUser?.id)
-      && permit?.status === 'DRAFT'
-      && ['PTWC', 'PA'].includes(currentUser?.role));
+  const canDeletePermit = (permit) => permit?.status === 'DRAFT'
+    && permit?.lifecycleStatus === 'DRAFT'
+    && (currentUser?.role === 'ADMIN'
+      || (Number(permit?.userId) === Number(currentUser?.id)
+        && ['PTWC', 'PA'].includes(currentUser?.role)));
 
   const canPrintPermit = (permit) => {
     if (!currentUser || !permit) return false;
-    if (!['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(permit.status)) return false;
+    if (!['FULLY_APPROVED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(permit.status)) return false;
     if (['ADMIN', 'PTWC'].includes(currentUser.role)) return true;
     return currentUser.role === 'PA'
       && Number(permit.userId) === Number(currentUser.id);
@@ -399,7 +409,8 @@ function PermitPlanning() {
               <option value="REJECTED_BY_AA">Rejected by AA</option>
               <option value="REJECTED_BY_SC">Rejected by SC</option>
               <option value="REJECTED_ALL">All Rejected</option>
-              <option value="COMPLETED">Completed</option>
+              <option value="COMPLETED">Completed (Legacy)</option>
+              <option value="CLOSED">Closed</option>
               <option value="CANCELLED">Cancelled</option>
               <option value="EXPIRED">Expired</option>
             </select>
@@ -488,6 +499,9 @@ function PermitPlanning() {
                       Status
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Monitoring
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
@@ -556,6 +570,14 @@ function PermitPlanning() {
                               {getWorkProgressBadge(permit.workProgress)}
                             </div>
                           )}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="space-y-1 text-xs">
+                          <p><span className="text-gray-500">Lifecycle:</span> <strong>{displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}</strong></p>
+                          <p><span className="text-gray-500">Operational:</span> <strong>{permit.lifecycleStatus === 'ACTIVE' && permit.lifecycleVerificationRequired ? 'Verification Required' : displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</strong></p>
+                          <p><span className="text-gray-500">Shift:</span> {permit.workShift || '—'}</p>
+                          <p><span className="text-gray-500">Cumulative:</span> <strong>{permit.progressPercentage ?? 0}%</strong></p>
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -637,7 +659,7 @@ function PermitPlanning() {
       {/* Selected Permit Details Modal */}
       {selectedPermit && (
         <div className="fixed inset-0 backdrop-blur-lg flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
             <div className="p-6">
               <div className="flex justify-between items-start mb-4">
                 <h3 className="text-lg font-semibold text-quaternary">
@@ -891,11 +913,13 @@ function PermitPlanning() {
                   <div className="space-y-2">
                     {(() => {
                       const workflows = [
-                        { status: 'DRAFT', label: 'Draft Created', icon: '📝', completed: !['DRAFT'].includes(selectedPermit.status) },
+                        { status: 'DRAFT', label: 'Draft Created', icon: '📝', completed: selectedPermit.lifecycleStatus !== 'DRAFT' },
                         { status: 'PENDING_AA_APPROVAL', label: 'Submitted for AA Approval', icon: '📤', completed: !['DRAFT', 'PENDING_AA_APPROVAL'].includes(selectedPermit.status) },
-                        { status: 'AA_APPROVED', label: 'AA Approved', icon: '✅', completed: !['DRAFT', 'PENDING_AA_APPROVAL', 'AA_APPROVED'].includes(selectedPermit.status) },
-                        { status: 'FULLY_APPROVED', label: 'CC Approved (Fully Approved)', icon: '✅', completed: ['ACTIVE'].includes(selectedPermit.status) },
-                        { status: 'ACTIVE', label: 'Active & Operational', icon: '🟢', completed: selectedPermit.status === 'ACTIVE' }
+                        { status: 'AA_APPROVED', label: 'AA Approved', icon: '✅', completed: !['DRAFT', 'PENDING_PTWC', 'PENDING_AA_APPROVAL', 'AA_APPROVED'].includes(selectedPermit.status) },
+                        { status: 'FULLY_APPROVED', label: 'SC Approved (Fully Approved)', icon: '✅', completed: ['APPROVED', 'ACTIVE', 'CLOSED', 'EXPIRED'].includes(selectedPermit.lifecycleStatus) },
+                        { status: 'ACTIVE', label: 'Active (Within Approved Validity)', icon: '🟢', completed: ['ACTIVE', 'CLOSED'].includes(selectedPermit.lifecycleStatus) },
+                        { status: 'CLOSED', label: 'Closed (PTWC Confirmed)', icon: '', completed: selectedPermit.lifecycleStatus === 'CLOSED' },
+                        { status: 'EXPIRED', label: 'Expired', icon: '', completed: selectedPermit.lifecycleStatus === 'EXPIRED' }
                       ];
                       
                       return workflows.map((workflow, index) => (
@@ -931,6 +955,16 @@ function PermitPlanning() {
                   </div>
                 </div>
                 
+                <PermitOperationalPanel
+                  permit={selectedPermit}
+                  user={currentUser}
+                  showNotification={showNotification}
+                  onUpdated={(updated) => {
+                    setSelectedPermit((previous) => ({ ...previous, ...updated }));
+                    setPermits((previous) => previous.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+                  }}
+                />
+
                 {/* Metadata */}
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <h4 className="font-medium text-quaternary mb-3 flex items-center">
@@ -1032,6 +1066,7 @@ function PermitPlanning() {
               </div>
               
               <PermitPlanningForm
+                user={user}
                 editData={editingPermit}
                 initialWorkType={selectedWorkType}
                 onSubmitSuccess={handleFormSubmit}

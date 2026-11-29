@@ -1,29 +1,24 @@
 import { prisma } from '@/lib/prisma';
 import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { badRequest, permitScopeWhere, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
+import { recordStatusHistory } from '@/lib/permitLifecycleService';
+import { runPermitScheduler } from '@/lib/operationalShiftService';
+import { resolvePermitWorkShift } from '@/lib/permitWorkShift';
 
 // GET - Mendapatkan semua permit planning
 export async function GET(request) {
   try {
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA', 'AA', 'SC']);
+    if (auth.response) return auth.response;
+
+    await runPermitScheduler(prisma);
+
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get('userId');
-    const role = searchParams.get('role');
     const status = searchParams.get('status');
     const zone = searchParams.get('zone');
     const area = searchParams.get('area') || searchParams.get('areaName');
-    
-    const where = {};
-    if (userId && userId !== 'undefined') {
-      const viewer = await prisma.user.findUnique({ where: { id: parseInt(userId) } });
-      if (role === 'PTWC' && viewer?.role === 'PTWC') {
-        where.OR = [
-          { userId: parseInt(userId) },
-          { ptwcAssignedBy: parseInt(userId) },
-          { status: 'PENDING_PTWC', user: { role: 'PA' } }
-        ];
-      } else {
-        where.userId = parseInt(userId);
-      }
-    }
+
+    const where = permitScopeWhere(auth.user);
     if (status) where.status = status;
     if (zone) where.zone = zone;
     if (area && area !== 'all') where.areaName = area;
@@ -73,8 +68,7 @@ export async function GET(request) {
     
     return Response.json({
       success: false,
-      message: 'Failed to fetch permit planning',
-      error: error.message
+      message: 'Failed to fetch permit planning'
     }, { status: 500 });
   }
 }
@@ -82,6 +76,13 @@ export async function GET(request) {
 // POST - Membuat permit planning baru
 export async function POST(request) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
+    const auth = await requireApiUser(request, ['PTWC', 'ADMIN', 'PA']);
+    if (auth.response) return auth.response;
+    const user = auth.user;
+
     const body = await request.json();
     const {
       permitNumber,
@@ -91,6 +92,7 @@ export async function POST(request) {
       areaName,
       workType,
       riskLevel,
+      workShift,
       startDate,
       endDate,
       performingAuthority,
@@ -103,36 +105,35 @@ export async function POST(request) {
       equipmentIdentity,
       simpleIsolation,
       sanctionToTest,
-      gasMeasurement,
-      userId
+      gasMeasurement
     } = body;
 
-    // Zone is optional; workLocation may be supplied by the selected site layout.
-    if (!workDescription || (!workLocation && !zone) || !startDate || !endDate || !userId) {
-      return Response.json({
-        success: false,
-        message: 'Work description, work location, start date, end date, and userId are required'
-      }, { status: 400 });
+    if (!workDescription || (!workLocation && !zone) || !startDate || !endDate) {
+      return badRequest('Work description, work location, start date, and end date are required');
     }
 
-    // Validasi user exists dan role
-    const user = await prisma.user.findUnique({
-      where: { id: parseInt(userId) }
-    });
-
-    if (!user) {
-      return Response.json({
-        success: false,
-        message: 'User not found'
-      }, { status: 404 });
+    if (typeof workDescription !== 'string' || !workDescription.trim()) {
+      return badRequest('Work description must be a non-empty string');
     }
 
-    // Hanya PTWC, PA, atau ADMIN yang bisa membuat permit
-    if (user.role !== 'PTWC' && user.role !== 'ADMIN' && user.role !== 'PA') {
-      return Response.json({
-        success: false,
-        message: 'Only PTWC or PA can create permits'
-      }, { status: 403 });
+    const parsedStartDate = new Date(startDate);
+    const parsedEndDate = new Date(endDate);
+    if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
+      return badRequest('Start date and end date must be valid dates');
+    }
+    if (parsedEndDate <= parsedStartDate) {
+      return badRequest('End date must be after start date');
+    }
+    if (permitNumber != null && typeof permitNumber !== 'string') {
+      return badRequest('Permit number must be a string');
+    }
+
+    const configuration = await prisma.operationalConfiguration.findUnique({ where: { id: 1 } });
+    let assignedWorkShift;
+    try {
+      assignedWorkShift = resolvePermitWorkShift(workShift, configuration, { required: true });
+    } catch (error) {
+      return badRequest(error.message);
     }
 
     let documentsForStorage = relatedDocuments || null;
@@ -221,40 +222,64 @@ export async function POST(request) {
     }
 
     // Buat permit planning baru
-    const permit = await prisma.permitPlanning.create({
-      data: {
-        permitNumber: user.role === 'PA' ? null : permitNumber.trim(),
-        workDescription: workDescription.trim(),
-        workLocation: (workLocation && String(workLocation).trim()) || zone,
-        areaName: areaName || 'ORF',
-        coordinates: coordinatesData,
-        zone: zone || null,
-        workType: workType || null,
-        riskLevel: riskLevel || 'LOW',
-        startDate: new Date(startDate),
-        endDate: new Date(endDate),
-        performingAuthority: performingAuthority || null,
-        company: company || null,
-        areaAuthority: areaAuthority || null,
-        siteControllerName: siteControllerName || null,
-        safetyMeasures: safetyMeasures || null,
-        relatedDocuments: documentsForStorage ? JSON.stringify(documentsForStorage) : null,
-        equipmentIdentity: equipmentIdentity || null,
-        simpleIsolation: simpleIsolation || false,
-        sanctionToTest: sanctionToTest || false,
-        gasMeasurement: gasMeasurement ? JSON.stringify(gasMeasurement) : null,
-        status: 'DRAFT',
-        userId: parseInt(userId)
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
+    const permit = await prisma.$transaction(async (tx) => {
+      const created = await tx.permitPlanning.create({
+        data: {
+          permitNumber: user.role === 'PA' ? null : permitNumber.trim(),
+          workDescription: workDescription.trim(),
+          workLocation: (workLocation && String(workLocation).trim()) || zone,
+          areaName: areaName || 'ORF',
+          coordinates: coordinatesData,
+          zone: zone || null,
+          workType: workType || null,
+          riskLevel: riskLevel || 'LOW',
+          workShift: assignedWorkShift,
+          startDate: parsedStartDate,
+          endDate: parsedEndDate,
+          performingAuthority: performingAuthority || null,
+          company: company || null,
+          areaAuthority: areaAuthority || null,
+          siteControllerName: siteControllerName || null,
+          safetyMeasures: safetyMeasures || null,
+          relatedDocuments: documentsForStorage ? JSON.stringify(documentsForStorage) : null,
+          equipmentIdentity: equipmentIdentity || null,
+          simpleIsolation: simpleIsolation || false,
+          sanctionToTest: sanctionToTest || false,
+          gasMeasurement: gasMeasurement ? JSON.stringify(gasMeasurement) : null,
+          status: 'DRAFT',
+          lifecycleStatus: 'DRAFT',
+          shiftOperationalStatus: 'NOT_OPENED',
+          workProgress: 'New Permit',
+          workProgressStatus: 'NEW_PERMIT',
+          progressPercentage: 0,
+          userId: user.id,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+      });
+
+      await recordStatusHistory(tx, {
+        permitId: created.id,
+        category: 'LIFECYCLE',
+        toStatus: 'DRAFT',
+        reason: 'Permit created',
+        actorId: user.id,
+      });
+      await recordStatusHistory(tx, {
+        permitId: created.id,
+        category: 'WORK_PROGRESS',
+        toStatus: 'NEW_PERMIT',
+        reason: 'Initial work progress state',
+        actorId: user.id,
+      });
+      return created;
     });
     
     return Response.json({
@@ -267,8 +292,7 @@ export async function POST(request) {
     
     return Response.json({
       success: false,
-      message: 'Failed to create permit planning',
-      error: error.message
+      message: 'Failed to create permit planning'
     }, { status: 500 });
   }
 }

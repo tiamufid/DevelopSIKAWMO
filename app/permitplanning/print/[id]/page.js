@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import withAuth from '../../../components/withAuth';
+import { apiFetch } from '@/lib/clientApi';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, WORK_SHIFT_LABELS, displayLabel } from '@/lib/permitDisplay';
 import {
   CRITICAL_ACTIVITIES,
   GAS_TYPES,
@@ -85,13 +87,13 @@ const fmtDate = (d) => {
   if (!d) return '';
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return dt.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Jakarta' });
 };
 const fmtTime = (d) => {
   if (!d) return '';
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  return dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
 };
 
 const Check = ({ checked }) => (
@@ -113,13 +115,13 @@ const cell = { border: '1px solid #000', padding: '1px 3px', fontSize: 8, vertic
 const th = { ...cell, fontWeight: 'bold', background: '#F2F2F2', textAlign: 'center' };
 const plain = { border: 'none', padding: '1px 2px', fontSize: 8 };
 
-function PermitPrint() {
+function PermitPrint({ user }) {
   const { id } = useParams();
   const [permit, setPermit] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch(`/api/permit-planning/${id}`)
+    apiFetch(`/api/permit-planning/${id}`)
       .then((r) => r.json())
       .then((result) => {
         if (!result.success) {
@@ -127,14 +129,10 @@ function PermitPrint() {
           return;
         }
 
-        let viewer = null;
-        try {
-          viewer = JSON.parse(localStorage.getItem('user') || 'null');
-        } catch {}
-        const approved = ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED'].includes(result.data.status);
+        const approved = ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(result.data.status);
         const canPrint = approved && (
-          ['ADMIN', 'PTWC'].includes(viewer?.role)
-          || (viewer?.role === 'PA' && Number(viewer.id) === result.data.userId)
+          ['ADMIN', 'PTWC'].includes(user?.role)
+          || (user?.role === 'PA' && Number(user.id) === result.data.userId)
         );
         if (!canPrint) {
           setError('Permit dapat dicetak setelah approval AA dan SC selesai, oleh PA pemilik, PTWC, atau Admin.');
@@ -463,12 +461,25 @@ function PermitPrint() {
       <div className="sheet">
         <div className="cols">
           <div className="col">
+            <p className="sec-title">Status Permit dan Monitoring Operasional</p>
+            <table><tbody>
+              <tr>
+                <td style={cell}>Lifecycle: <b>{displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}</b></td>
+                <td style={cell}>Operational: <b>{displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</b></td>
+              </tr>
+              <tr>
+                <td style={cell}>Work Shift: <b>{permit.workShift ? WORK_SHIFT_LABELS[permit.workShift] : 'Tidak tersedia'}</b></td>
+                <td style={cell}>Progress: <b>{permit.progressPercentage ?? 0}% — {displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</b></td>
+              </tr>
+            </tbody></table>
+            <p style={{ fontSize: 7, margin: '3px 0' }}>Status operasional bukan konfirmasi keselamatan, isolasi, atau bukti bahwa pekerjaan sedang berjalan.</p>
+
             <p className="sec-title">Matriks Persyaratan Permit Pack</p>
             <table>
               <thead>
                 <tr>
-                  {['Pekerjaan', 'Izin Kerja', 'JSA', 'ICC', 'Prosedur Pekerjaan', 'Daftar Periksa'].map((h) => (
-                    <th key={h} style={th}>{h}</th>
+                  {['Pekerjaan', 'Izin Kerja', 'JSA', 'ICC', 'Prosedur Pekerjaan', 'Daftar Periksa'].map((h, index) => (
+                    <th key={`${h}-${index}`} style={th}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -491,8 +502,8 @@ function PermitPrint() {
                   <th style={th} colSpan={4}>Mulai Kembali</th>
                 </tr>
                 <tr>
-                  {['Tanggal', 'Waktu', 'Alasan Penangguhan', 'Nama dan Tanda Tangan Inisiator', 'Tanggal', 'Waktu', 'Tanda Tangan PA', 'Tanda Tangan AA'].map((h) => (
-                    <th key={h} style={th}>{h}</th>
+                  {['Tanggal', 'Waktu', 'Alasan Penangguhan', 'Nama dan Tanda Tangan Inisiator', 'Tanggal', 'Waktu', 'Tanda Tangan PA', 'Tanda Tangan AA'].map((h, index) => (
+                    <th key={`${h}-${index}`} style={th}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -510,8 +521,8 @@ function PermitPrint() {
             <table>
               <thead>
                 <tr>
-                  {['Batasan yang Diizinkan', 'H₂S', 'CO', 'Benzene', 'Toluene', 'SO₂', 'NO₂', 'NH₃', 'LEL (%) Hot Work', 'O₂ (%vol)'].map((h) => (
-                    <th key={h} style={th}>{h}</th>
+                  {['Batasan yang Diizinkan', 'H₂S', 'CO', 'Benzene', 'Toluene', 'SO₂', 'NO₂', 'NH₃', 'LEL (%) Hot Work', 'O₂ (%vol)'].map((h, index) => (
+                    <th key={`${h}-${index}`} style={th}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -532,8 +543,8 @@ function PermitPrint() {
             <table style={{ marginTop: 2 }}>
               <thead>
                 <tr>
-                  {['Tanggal', 'Waktu', 'SN GD', 'Valid kalibrasi', 'LEL (%LEL)', 'O₂ (%vol)', 'H₂S (ppm)', 'CO (ppm)', 'Other', 'Nama AGT', 'Tanda Tangan AGT'].map((h) => (
-                    <th key={h} style={th}>{h}</th>
+                  {['Tanggal', 'Waktu', 'SN GD', 'Valid kalibrasi', 'LEL (%LEL)', 'O₂ (%vol)', 'H₂S (ppm)', 'CO (ppm)', 'Other', 'Nama AGT', 'Tanda Tangan AGT'].map((h, index) => (
+                    <th key={`${h}-${index}`} style={th}>{h}</th>
                   ))}
                 </tr>
               </thead>

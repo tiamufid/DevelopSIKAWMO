@@ -1,35 +1,64 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { apiFetch } from '@/lib/clientApi';
 
 export default function withAuth(WrappedComponent) {
   return function AuthenticatedComponent(props) {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const expired = useRef(false);
     const router = useRouter();
 
     useEffect(() => {
-      const checkAuth = () => {
+      const handleExpiry = () => {
+        if (expired.current) return;
+        expired.current = true;
+        localStorage.removeItem('user');
+        const next = `${window.location.pathname}${window.location.search}`;
+        window.setTimeout(() => {
+          router.replace(`/login?expired=1&next=${encodeURIComponent(next)}`);
+        }, 0);
+      };
+
+      window.addEventListener('sikawmo:session-expired', handleExpiry);
+      return () => window.removeEventListener('sikawmo:session-expired', handleExpiry);
+    }, [router]);
+
+    useEffect(() => {
+      let active = true;
+
+      const checkAuth = async () => {
         try {
-          const userData = localStorage.getItem('user');
-          if (!userData) {
-            router.push('/login');
+          const response = await apiFetch('/api/auth/me', {
+            cache: 'no-store',
+          });
+          const result = await response.json();
+
+          if (!active) return;
+          if (!response.ok || !result.success || !result.user) {
+            localStorage.removeItem('user');
+            router.replace('/login');
             return;
           }
-          
-          const parsedUser = JSON.parse(userData);
-          setUser(parsedUser);
+
+          localStorage.setItem('user', JSON.stringify(result.user));
+          setUser(result.user);
         } catch (error) {
-          console.error('Error parsing user data:', error);
+          if (!active) return;
+          console.error('Authentication check failed:', error);
           localStorage.removeItem('user');
-          router.push('/login');
+          router.replace('/login');
         } finally {
-          setLoading(false);
+          if (active) setLoading(false);
         }
       };
 
       checkAuth();
+      return () => {
+        active = false;
+      };
     }, [router]);
 
     if (loading) {

@@ -121,6 +121,7 @@ import Input from "./Input";
 import Button from "./Button";
 import SitePlotVisualization from "./SitePlotVisualization";
 import NotificationToast from "./NotificationToast";
+import { apiFetch } from "@/lib/clientApi";
 import {
   AREA_HIERARCHY,
   getAreaList,
@@ -142,69 +143,131 @@ import {
   durationText,
 } from "@/lib/ptwForm";
 
+const PERMIT_DRAFT_VERSION = 1;
+const PERMIT_DRAFT_TEXT_FIELDS = [
+  "permitNumber",
+  "areaName",
+  "workType",
+  "workDescription",
+  "workLocation",
+  "zone",
+  "coordinates",
+  "startDate",
+  "endDate",
+  "workShift",
+  "performingAuthority",
+  "company",
+  "areaAuthority",
+  "siteControllerName",
+  "equipmentIdentity",
+];
+
+const createEmptyFormData = () => ({
+  permitNumber: "",
+  areaName: "ORF",
+  workType: "",
+  workDescription: "",
+  workLocation: "",
+  zone: "",
+  coordinates: "",
+  startDate: "",
+  endDate: "",
+  workShift: "",
+  performingAuthority: "",
+  company: "",
+  areaAuthority: "",
+  siteControllerName: "",
+  equipmentIdentity: "",
+  simpleIsolation: false,
+  sanctionToTest: false,
+  gasMeasurement: emptyGasMeasurement(),
+  status: "DRAFT",
+  relatedDocuments: {
+    ra: { checked: false, number: "" },
+    jsa: { checked: false, number: "" },
+    icc: { checked: false, number: "" },
+    csep: { checked: false, number: "" },
+    sdiSldkb: { checked: false, number: "" },
+    swc: { checked: false, number: "" },
+    workProcedure: { checked: false, number: "" },
+    excavationCert: { checked: false, number: "" },
+    liftingPlan: { checked: false, number: "" },
+    rp3k: { checked: false, number: "" },
+    gasTestRecord: { checked: false, number: "" },
+    dispensasi: { checked: false, number: "" },
+    other: { checked: false, description: "", number: "", entries: [{ description: "", number: "" }] },
+  },
+});
+
+const normalizeDraftDocuments = (documents) => {
+  const normalized = createEmptyFormData().relatedDocuments;
+  DOCUMENT_TYPES.forEach(({ key }) => {
+    const saved = documents?.[key];
+    if (key === "other") {
+      const entries = normalizeOtherDocumentEntries(saved);
+      normalized.other = {
+        checked: saved?.checked === true,
+        entries,
+        description: entries.map((entry) => entry.description).filter(Boolean).join(", "),
+        number: entries.map((entry) => entry.number).filter(Boolean).join(", "),
+      };
+    } else {
+      normalized[key] = {
+        checked: saved?.checked === true,
+        number: typeof saved?.number === "string" ? saved.number : "",
+      };
+    }
+  });
+  return normalized;
+};
+
 export default function PermitPlanningForm({
+  user,
   onSubmitSuccess,
   editData = null,
   initialWorkType = "",
   onCancel,
   showNotification,
 }) {
-  const [formData, setFormData] = useState({
-    permitNumber: "",
-    areaName: "ORF",
-    workType: "",
-    workDescription: "",
-    workLocation: "", // Add workLocation field
-    zone: "",
-    coordinates: "",
-    startDate: "",
-    endDate: "",
-    performingAuthority: "",
-    company: "",
-    areaAuthority: "",
-    siteControllerName: "",
-    equipmentIdentity: "",
-    simpleIsolation: false,
-    sanctionToTest: false,
-    gasMeasurement: emptyGasMeasurement(),
-    status: "DRAFT",
-    relatedDocuments: {
-      ra: { checked: false, number: "" },
-      jsa: { checked: false, number: "" },
-      icc: { checked: false, number: "" },
-      csep: { checked: false, number: "" },
-      sdiSldkb: { checked: false, number: "" },
-      swc: { checked: false, number: "" },
-      workProcedure: { checked: false, number: "" },
-      excavationCert: { checked: false, number: "" },
-      liftingPlan: { checked: false, number: "" },
-      rp3k: { checked: false, number: "" },
-      gasTestRecord: { checked: false, number: "" },
-      dispensasi: { checked: false, number: "" },
-      other: { checked: false, description: "", number: "", entries: [{ description: "", number: "" }] },
-    },
-  });
+  const [formData, setFormData] = useState(createEmptyFormData);
+  const [operationalConfiguration, setOperationalConfiguration] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [submittingForApproval, setSubmittingForApproval] = useState(false);
   const [notification, setNotification] = useState({ show: false, message: "", type: "" });
-  const [currentUser, setCurrentUser] = useState(null);
+  const [draftNotice, setDraftNotice] = useState("");
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const currentUser = user;
+  const draftUserId = currentUser?.id;
+  const draftUserRole = currentUser?.role;
+  const draftKey = draftUserId && draftUserRole
+    ? `sikawmo:permit-draft:v${PERMIT_DRAFT_VERSION}:${draftUserId}:${draftUserRole}`
+    : null;
+  const workShiftEnabled = operationalConfiguration?.dayShiftEnabled === true
+    || operationalConfiguration?.nightShiftEnabled === true;
 
   useEffect(() => {
-    try {
-      const userData = JSON.parse(localStorage.getItem("user") || "{}");
-      setCurrentUser(userData);
-      if (userData?.role === "PA" && !formData.performingAuthority && !editData) {
-        setFormData((prev) => ({
-          ...prev,
-          performingAuthority: userData.name || "Performing Authority",
-        }));
-      }
-    } catch (error) {
-      console.error("Error reading user from localStorage:", error);
+    let active = true;
+    apiFetch('/api/operational-config')
+      .then(async (response) => {
+        const result = await response.json();
+        if (active && response.ok && result.success) {
+          setOperationalConfiguration(result.data);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (currentUser?.role === "PA" && !formData.performingAuthority && !editData) {
+      setFormData((prev) => ({
+        ...prev,
+        performingAuthority: currentUser.name || "Performing Authority",
+      }));
     }
-  }, [editData]);
+  }, [currentUser, editData]);
 
   const isPA = currentUser?.role === "PA";
   const isPTWCReview = currentUser?.role === "PTWC" && editData?.status === "PENDING_PTWC";
@@ -406,6 +469,7 @@ export default function PermitPlanningForm({
         zone: editData.zone || "",
         startDate: editData.startDate ? editData.startDate.split("T")[0] : "",
         endDate: editData.endDate ? editData.endDate.split("T")[0] : "",
+        workShift: ["DAY", "NIGHT"].includes(editData.workShift) ? editData.workShift : "",
         coordinates: normalizeCoordinates(editData.coordinates),
         performingAuthority: editData.performingAuthority || "",
         company: editData.company || "",
@@ -422,6 +486,115 @@ export default function PermitPlanningForm({
       console.log("Form data set for editing");
     }
   }, [editData]);
+
+  useEffect(() => {
+    if (editData || !draftKey || draftHydrated) {
+      if (!draftHydrated) setDraftHydrated(true);
+      return;
+    }
+
+    try {
+      const rawDraft = sessionStorage.getItem(draftKey);
+      if (rawDraft && rawDraft.length <= 100000) {
+        const draft = JSON.parse(rawDraft);
+        const isValidDraft = draft.version === PERMIT_DRAFT_VERSION
+          && Number(draft.userId) === Number(draftUserId)
+          && draft.role === draftUserRole
+          && draft.formData
+          && typeof draft.formData === "object"
+          && !Array.isArray(draft.formData);
+
+        if (isValidDraft) {
+          const restoredForm = createEmptyFormData();
+          PERMIT_DRAFT_TEXT_FIELDS.forEach((field) => {
+            if (typeof draft.formData[field] === "string") {
+              restoredForm[field] = draft.formData[field];
+            }
+          });
+          restoredForm.simpleIsolation = draft.formData.simpleIsolation === true;
+          restoredForm.sanctionToTest = draft.formData.sanctionToTest === true;
+          restoredForm.gasMeasurement = normalizeGasMeasurement(draft.formData.gasMeasurement);
+          restoredForm.relatedDocuments = normalizeDraftDocuments(draft.formData.relatedDocuments);
+
+          const areaId = AREA_HIERARCHY[draft.selectedArea]
+            ? draft.selectedArea
+            : (AREA_HIERARCHY[restoredForm.areaName] ? restoredForm.areaName : "ORF");
+          const facilities = getFacilitiesByArea(areaId);
+          const facilityId = facilities.some((facility) => facility.id === draft.selectedFacility)
+            ? draft.selectedFacility
+            : facilities[0]?.id || "DEFAULT";
+          const decks = getDecksByFacility(areaId, facilityId);
+          const deckId = decks.some((deck) => deck.id === draft.selectedDeck)
+            ? draft.selectedDeck
+            : decks[0]?.id || "DEFAULT";
+
+          restoredForm.areaName = areaId;
+          restoredForm.workLocation = restoredForm.workLocation
+            || formatLocationPath(areaId, facilityId, deckId);
+          setFormData(restoredForm);
+          setSelectedArea(areaId);
+          setSelectedFacility(facilityId);
+          setSelectedDeck(deckId);
+          setDraftNotice("Draf permit baru dipulihkan dari tab ini. Periksa kembali sebelum menyimpan.");
+        } else {
+          sessionStorage.removeItem(draftKey);
+        }
+      } else if (rawDraft) {
+        sessionStorage.removeItem(draftKey);
+      }
+    } catch {
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {}
+    } finally {
+      setDraftHydrated(true);
+    }
+  }, [editData, draftKey, draftHydrated, draftUserId, draftUserRole]);
+
+  useEffect(() => {
+    if (!draftHydrated || editData || !draftKey) return;
+
+    const hasDraftContent = PERMIT_DRAFT_TEXT_FIELDS.some((field) =>
+      !["areaName", "status"].includes(field) && String(formData[field] || "").trim()
+    ) || formData.simpleIsolation || formData.sanctionToTest
+      || JSON.stringify(formData.gasMeasurement) !== JSON.stringify(emptyGasMeasurement())
+      || Object.values(formData.relatedDocuments).some((document) =>
+        document.checked || String(document.number || "").trim()
+        || (document.entries || []).some((entry) => entry.description || entry.number)
+      );
+
+    try {
+      if (!hasDraftContent) {
+        sessionStorage.removeItem(draftKey);
+        setDraftNotice("");
+        return;
+      }
+
+      sessionStorage.setItem(draftKey, JSON.stringify({
+        version: PERMIT_DRAFT_VERSION,
+        userId: draftUserId,
+        role: draftUserRole,
+        savedAt: new Date().toISOString(),
+        selectedArea,
+        selectedFacility,
+        selectedDeck,
+        formData,
+      }));
+      setDraftNotice((notice) => notice || "Draf disimpan sementara di tab ini dan hilang saat tab ditutup.");
+    } catch {
+      setDraftNotice("Draf tidak dapat disimpan di browser. Jangan tutup tab sebelum permit berhasil disimpan.");
+    }
+  }, [
+    formData,
+    selectedArea,
+    selectedFacility,
+    selectedDeck,
+    editData,
+    draftKey,
+    draftHydrated,
+    draftUserId,
+    draftUserRole,
+  ]);
 
   // Auto-set endDate based on work type if not already set
   useEffect(() => {
@@ -580,17 +753,7 @@ export default function PermitPlanningForm({
 
   const validateForm = () => {
     const newErrors = {};
-
-    // Get userId from localStorage for validation
-    let userData = null;
-    let userId = null;
-
-    try {
-      userData = JSON.parse(localStorage.getItem("user") || "{}");
-      userId = userData.id;
-    } catch (error) {
-      console.error("Error parsing user data from localStorage:", error);
-    }
+    const userId = currentUser?.id;
 
     if (!isPA && !formData.permitNumber) newErrors.permitNumber = "Permit number is required";
     if (!formData.workType) newErrors.workType = "Work type is required";
@@ -613,6 +776,15 @@ export default function PermitPlanningForm({
       newErrors.areaAuthority = "Area Authority is required";
     if (!formData.siteControllerName)
       newErrors.siteControllerName = "Site Controller name is required";
+    if (workShiftEnabled) {
+      if (!["DAY", "NIGHT"].includes(formData.workShift)) {
+        newErrors.workShift = "Work Shift wajib dipilih sesuai kebijakan perusahaan.";
+      } else if (formData.workShift === "DAY" && !operationalConfiguration.dayShiftEnabled) {
+        newErrors.workShift = "Day Shift sedang nonaktif. Pilih shift yang tersedia.";
+      } else if (formData.workShift === "NIGHT" && !operationalConfiguration.nightShiftEnabled) {
+        newErrors.workShift = "Night Shift sedang nonaktif. Pilih shift yang tersedia.";
+      }
+    }
 
     if (formData.coordinates && !validateCoordinates(formData.coordinates)) {
       newErrors.coordinates =
@@ -651,6 +823,20 @@ export default function PermitPlanningForm({
     return newErrors;
   };
 
+  const clearPermitDraft = () => {
+    if (draftKey) {
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {}
+    }
+    setDraftNotice("");
+  };
+
+  const handleCancel = () => {
+    clearPermitDraft();
+    if (onCancel) onCancel();
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -664,10 +850,8 @@ export default function PermitPlanningForm({
     setLoading(true);
 
     try {
-      const userData = JSON.parse(localStorage.getItem("user") || "{}");
-
-      if (!userData.id) {
-        setErrors({ submit: "User not logged in. Please login again." });
+      if (!currentUser?.id) {
+        setErrors({ submit: "Sesi berakhir. Silakan login kembali." });
         setLoading(false);
         return;
       }
@@ -676,7 +860,6 @@ export default function PermitPlanningForm({
         ...formData,
         areaName: selectedArea,
         workLocation: formData.workLocation || formatLocationPath(selectedArea, selectedFacility, selectedDeck),
-        userId: userData.id,
         startDate: new Date(formData.startDate).toISOString(),
         endDate: new Date(formData.endDate).toISOString(),
       };
@@ -691,7 +874,7 @@ export default function PermitPlanningForm({
 
       console.log(`Making ${method} request to ${url}`);
 
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method,
         headers: {
           "Content-Type": "application/json",
@@ -703,6 +886,7 @@ export default function PermitPlanningForm({
       console.log("Response:", result);
 
       if (result.success) {
+        if (!editData) clearPermitDraft();
         if (onSubmitSuccess) {
           onSubmitSuccess(result.data);
         }
@@ -712,41 +896,7 @@ export default function PermitPlanningForm({
           setSelectedArea("ORF");
           setSelectedFacility("ORF");
           setSelectedDeck("DEFAULT");
-          setFormData({
-            permitNumber: "",
-            areaName: "ORF",
-            workType: "",
-            workDescription: "",
-            workLocation: "",
-            zone: "",
-            coordinates: "",
-            startDate: "",
-            endDate: "",
-            performingAuthority: "",
-            company: "",
-            areaAuthority: "",
-            siteControllerName: "",
-            equipmentIdentity: "",
-            simpleIsolation: false,
-            sanctionToTest: false,
-            gasMeasurement: emptyGasMeasurement(),
-            status: "DRAFT",
-            relatedDocuments: {
-              ra: { checked: false, number: "" },
-              jsa: { checked: false, number: "" },
-              icc: { checked: false, number: "" },
-              csep: { checked: false, number: "" },
-              sdiSldkb: { checked: false, number: "" },
-              swc: { checked: false, number: "" },
-              workProcedure: { checked: false, number: "" },
-              excavationCert: { checked: false, number: "" },
-              liftingPlan: { checked: false, number: "" },
-              rp3k: { checked: false, number: "" },
-              gasTestRecord: { checked: false, number: "" },
-              dispensasi: { checked: false, number: "" },
-              other: { checked: false, description: "", number: "", entries: [{ description: "", number: "" }] },
-            },
-          });
+          setFormData(createEmptyFormData());
         }
 
         setErrors({});
@@ -766,9 +916,8 @@ export default function PermitPlanningForm({
   const handleSubmitForApproval = async (permitId) => {
     setSubmittingForApproval(true);
     try {
-      const user = JSON.parse(localStorage.getItem("user"));
-      if (!user) {
-        setErrors({ submit: "User not logged in. Please login again." });
+      if (!currentUser) {
+        setErrors({ submit: "Sesi berakhir. Silakan login kembali." });
         return;
       }
 
@@ -778,16 +927,15 @@ export default function PermitPlanningForm({
         return;
       }
 
-      const isUserPA = user.role === "PA";
+      const isUserPA = currentUser.role === "PA";
       if (isPTWCReview) {
-        const saveResponse = await fetch(`/api/permit-planning/${permitId}`, {
+        const saveResponse = await apiFetch(`/api/permit-planning/${permitId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...formData,
             areaName: selectedArea,
             workLocation: formData.workLocation || formatLocationPath(selectedArea, selectedFacility, selectedDeck),
-            userId: user.id,
             startDate: new Date(formData.startDate).toISOString(),
             endDate: new Date(formData.endDate).toISOString(),
           }),
@@ -803,17 +951,18 @@ export default function PermitPlanningForm({
         ? `/api/permit-planning/${permitId}/submit-to-ptwc`
         : `/api/permit-planning/${permitId}/submit`;
 
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ userId: user.id }),
+        body: JSON.stringify({}),
       });
 
       const result = await response.json();
 
       if (result.success) {
+        if (!editData) clearPermitDraft();
         setNotification({
           show: true,
           message: isUserPA
@@ -863,7 +1012,7 @@ export default function PermitPlanningForm({
           {editData ? "Edit Work Permit" : "Create New Work Permit"}
         </h2>
         {onCancel && (
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={handleCancel}>
             <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -871,6 +1020,12 @@ export default function PermitPlanningForm({
           </Button>
         )}
       </div>
+
+      {!editData && draftNotice && (
+        <div className="mb-6 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          {draftNotice}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* 1. Deskripsi pekerjaan — kolom yang tercetak di lembar 1 */}
@@ -992,6 +1147,39 @@ export default function PermitPlanningForm({
             error={errors.endDate}
             required
           />
+          <div>
+            <label htmlFor="workShift" className="block text-sm font-medium text-quaternary mb-1">
+              Work Shift {workShiftEnabled ? "*" : ""}
+            </label>
+            <select
+              id="workShift"
+              name="workShift"
+              value={formData.workShift || ""}
+              onChange={handleChange}
+              disabled={!workShiftEnabled}
+              required={workShiftEnabled}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary text-sm disabled:bg-gray-100 disabled:text-gray-500"
+            >
+              <option value="">
+                {workShiftEnabled ? "Pilih work shift" : "Kebijakan shift belum diaktifkan"}
+              </option>
+              {operationalConfiguration?.dayShiftEnabled && (
+                <option value="DAY">Day — 06:00–18:00 WIB</option>
+              )}
+              {operationalConfiguration?.nightShiftEnabled && (
+                <option value="NIGHT">Night — 18:00–06:00 WIB (hari berikutnya)</option>
+              )}
+              {formData.workShift && !operationalConfiguration?.[formData.workShift === "DAY" ? "dayShiftEnabled" : "nightShiftEnabled"] && (
+                <option value={formData.workShift}>
+                  {formData.workShift === "DAY" ? "Day" : "Night"} — shift lama dipertahankan
+                </option>
+              )}
+            </select>
+            {errors.workShift && <p className="text-red-500 text-sm mt-1">{errors.workShift}</p>}
+            <p className="text-xs text-gray-500 mt-1">
+              Shift menjadi bagian dari konfigurasi permit yang disetujui. Perubahan setelah approval memerlukan amendemen dan persetujuan ulang.
+            </p>
+          </div>
           <div>
             <label className="block text-sm font-medium text-quaternary mb-1">
               Durasi pekerjaan
@@ -1531,7 +1719,7 @@ export default function PermitPlanningForm({
           )}
 
           {onCancel && (
-            <Button variant="secondary" onClick={onCancel}>
+            <Button variant="secondary" onClick={handleCancel}>
               <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>

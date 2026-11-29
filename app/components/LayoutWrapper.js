@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Sidebar from './Sidebar';
 import ConfirmModal from './ConfirmModal';
+import NotificationBell from './NotificationBell';
 
 export default function LayoutWrapper({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -16,16 +17,37 @@ export default function LayoutWrapper({ children }) {
     setSidebarOpen(!sidebarOpen);
   };
 
-  // Load user data
   useEffect(() => {
-    const userData = localStorage.getItem('user');
-    if (userData) {
+    let active = true;
+
+    const loadUser = async () => {
       try {
-        setUser(JSON.parse(userData));
+        const response = await fetch('/api/auth/me', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        const result = await response.json();
+
+        if (!active) return;
+        if (response.ok && result.success && result.user) {
+          setUser(result.user);
+          localStorage.setItem('user', JSON.stringify(result.user));
+        } else {
+          setUser(null);
+          localStorage.removeItem('user');
+        }
       } catch (error) {
-        console.error('Error parsing user data:', error);
+        if (!active) return;
+        console.error('Error loading user data:', error);
+        setUser(null);
+        localStorage.removeItem('user');
       }
-    }
+    };
+
+    loadUser();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Close sidebar when route changes (mobile)
@@ -37,10 +59,20 @@ export default function LayoutWrapper({ children }) {
     setShowLogoutModal(true);
   };
 
-  const confirmLogout = () => {
-    localStorage.removeItem('user');
-    setShowLogoutModal(false);
-    router.push('/login');
+  const confirmLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch (error) {
+      console.error('Logout request failed:', error);
+    } finally {
+      localStorage.removeItem('user');
+      setUser(null);
+      setShowLogoutModal(false);
+      router.replace('/login');
+    }
   };
 
   const cancelLogout = () => {
@@ -83,6 +115,7 @@ export default function LayoutWrapper({ children }) {
 
             {/* User menu */}
             <div className="flex items-center space-x-4">
+              {user && <NotificationBell />}
               <div className="flex items-center">
                 <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
                   <span className="text-white text-sm font-semibold">

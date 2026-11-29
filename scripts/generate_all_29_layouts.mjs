@@ -465,7 +465,7 @@ const layoutsToGenerate = [
   {
     path: 'lsb/layout.png',
     areaTitle: 'LSB AREA',
-    facilityTitle: 'LOGISTIC SUPPLY BASE',
+    facilityTitle: 'LAMONGAN SHOREBASE',
     deckTitle: 'SHOREBASE LAYOUT',
     subInfo: 'PORT & WAREHOUSE TERMINAL'
   }

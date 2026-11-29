@@ -1,16 +1,19 @@
-import { AuthModel, UserModel } from '@/models/User';
+import { NextResponse } from 'next/server';
+import { AuthModel } from '@/models/User';
+import { AUTH_COOKIE_NAME, createSessionToken, getSessionCookieOptions } from '@/lib/authSession';
+import { badRequest, validateCsrf } from '@/lib/apiSecurity';
 
 export async function POST(request) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
     const body = await request.json();
     const { email, password } = body;
 
     // Validasi input
-    if (!email || !password) {
-      return Response.json({
-        success: false,
-        message: 'Email and password are required'
-      }, { status: 400 });
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+      return badRequest('Email and password are required');
     }
 
     // Autentikasi user
@@ -29,18 +32,24 @@ export async function POST(request) {
     // Hapus password dari response
     const { password: _, ...userWithoutPassword } = user;
 
-    return Response.json({
+    const token = createSessionToken(user);
+    const response = NextResponse.json({
       success: true,
       message: 'Login successful',
       user: userWithoutPassword
     });
+    response.cookies.set({
+      name: AUTH_COOKIE_NAME,
+      value: token,
+      ...getSessionCookieOptions(),
+    });
+    return response;
   } catch (error) {
     console.error('Login error:', error);
     
     return Response.json({
       success: false,
-      message: 'Login failed',
-      error: error.message
+      message: 'Login failed'
     }, { status: 500 });
   }
 }

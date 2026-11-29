@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import LoadingSpinner from './LoadingSpinner';
+import { apiFetch } from '@/lib/clientApi';
 
 export default function SitePlotVisualization({ 
   onPointClick, 
@@ -36,7 +37,7 @@ export default function SitePlotVisualization({
       const params = new URLSearchParams();
       if (selectedZone) params.append('zone', selectedZone);
       
-      const response = await fetch(`/api/site-plot-visualization?${params}`);
+      const response = await apiFetch(`/api/site-plot-visualization?${params}`);
       const result = await response.json();
       
       if (result.success) {

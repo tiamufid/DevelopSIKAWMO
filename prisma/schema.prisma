@@ -16,23 +16,32 @@ datasource db {
 
 // User model
 model User {
-  id        Int      @id @default(autoincrement())
-  name      String   @db.VarChar(255)
-  email     String   @unique @db.VarChar(255)
-  password  String   @db.VarChar(255)
-  role      Role     @default(USER)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id        Int       @id @default(autoincrement())
+  name      String    @db.VarChar(255)
+  email     String    @unique @db.VarChar(255)
+  password  String    @db.VarChar(255)
+  role      Role      @default(USER)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
   lastLogin DateTime? @map("last_login")
 
   // Relations
-  goals                   Goal[]
-  organizationStructures OrganizationStructure[]
-  permitPlannings        PermitPlanning[]
-  aaApprovals            PermitPlanning[] @relation("AAApprovals")
-  scApprovals            PermitPlanning[] @relation("SCApprovals")
-  rejections             PermitPlanning[] @relation("Rejections")
-  ptwcAssignments        PermitPlanning[] @relation("PTWCAssignments")
+  goals                     Goal[]
+  organizationStructures    OrganizationStructure[]
+  permitPlannings           PermitPlanning[]
+  aaApprovals               PermitPlanning[]           @relation("AAApprovals")
+  scApprovals               PermitPlanning[]           @relation("SCApprovals")
+  rejections                PermitPlanning[]           @relation("Rejections")
+  ptwcAssignments           PermitPlanning[]           @relation("PTWCAssignments")
+  completionConfirmations   PermitPlanning[]           @relation("CompletionConfirmations")
+  statusChanges             PermitStatusHistory[]
+  operationalShiftsOpened   OperationalShift[]         @relation("OperationalShiftOpeners")
+  operationalShiftsClosed   OperationalShift[]         @relation("OperationalShiftClosers")
+  operationalSessionsOpened OperationalSession[]       @relation("OperationalSessionOpeners")
+  operationalSessionsClosed OperationalSession[]       @relation("OperationalSessionClosers")
+  progressUpdates           ProgressUpdate[]           @relation("ProgressUpdaters")
+  operationalConfigurations OperationalConfiguration[] @relation("OperationalConfigUpdaters")
+  notifications             Notification[]
 
   @@map("users")
 }
@@ -55,82 +64,281 @@ model Goal {
 
 // Permit Planning model
 model PermitPlanning {
-  id               Int      @id @default(autoincrement())
-  permitNumber     String?  @map("permit_number") @db.VarChar(100)
-  workDescription  String   @map("work_description") @db.Text
-  workLocation     String   @map("work_location") @db.VarChar(255)
-  
+  id              Int     @id @default(autoincrement())
+  permitNumber    String? @map("permit_number") @db.VarChar(100)
+  workDescription String  @map("work_description") @db.Text
+  workLocation    String  @map("work_location") @db.VarChar(255)
+
   // Location details based on site plan
-  locationCode     String?  @map("location_code") @db.VarChar(10) // PRC, UTL, BLD, etc.
-  areaName         String?  @map("area_name") @db.VarChar(100)
-  coordinates      String?  @db.Text // JSON string for x,y coordinates
-  zone             LocationZone?
-  
+  locationCode String?       @map("location_code") @db.VarChar(10) // PRC, UTL, BLD, etc.
+  areaName     String?       @map("area_name") @db.VarChar(100)
+  coordinates  String?       @db.Text // JSON string for x,y coordinates
+  zone         LocationZone?
+
   // Permit details
-  workType         WorkType?
-  riskLevel        RiskLevel @default(LOW)
-  startDate        DateTime @map("start_date")
-  endDate          DateTime @map("end_date")
-  
+  workType  WorkType?
+  riskLevel RiskLevel @default(LOW)
+  startDate DateTime  @map("start_date")
+  endDate   DateTime  @map("end_date")
+
   // Personnel information (Performing Authority)
-  performingAuthority String?  @map("performing_authority") @db.VarChar(255)
-  company          String?  @db.VarChar(255)
-  areaAuthority    String?  @map("area_authority") @db.VarChar(255)
-  siteControllerName String? @map("site_controller_name") @db.VarChar(255)
-  
+  performingAuthority String? @map("performing_authority") @db.VarChar(255)
+  company             String? @db.VarChar(255)
+  areaAuthority       String? @map("area_authority") @db.VarChar(255)
+  siteControllerName  String? @map("site_controller_name") @db.VarChar(255)
+
   // Legacy fields (for backward compatibility)
-  contractor       String?  @db.VarChar(255)
-  supervisor       String?  @db.VarChar(255)
-  
+  contractor String? @db.VarChar(255)
+  supervisor String? @db.VarChar(255)
+
   // Safety requirements
-  ppeRequired      String?  @map("ppe_required") @db.Text
-  safetyMeasures   String?  @map("safety_measures") @db.Text
-  emergencyContact String?  @map("emergency_contact") @db.VarChar(255)
-  relatedDocuments String?  @map("related_documents") @db.Text // JSON string
+  ppeRequired      String? @map("ppe_required") @db.Text
+  safetyMeasures   String? @map("safety_measures") @db.Text
+  emergencyContact String? @map("emergency_contact") @db.VarChar(255)
+  relatedDocuments String? @map("related_documents") @db.Text // JSON string
 
   // PTW form fields
   equipmentIdentity String? @map("equipment_identity") @db.VarChar(255) // Identitas/no. peralatan
   simpleIsolation   Boolean @default(false) @map("simple_isolation")
   sanctionToTest    Boolean @default(false) @map("sanction_to_test")
   gasMeasurement    String? @map("gas_measurement") @db.Text // JSON string
-  
+
   // Status
-  status           PermitStatus @default(DRAFT)
-  workProgress     String?      @map("work_progress") @db.VarChar(100)
-  
+  status                      PermitStatus            @default(DRAFT)
+  workProgress                String?                 @map("work_progress") @db.VarChar(100)
+  lifecycleStatus             PermitLifecycleStatus   @default(DRAFT) @map("lifecycle_status")
+  shiftOperationalStatus      ShiftOperationalStatus? @default(NOT_OPENED) @map("shift_operational_status")
+  workProgressStatus          WorkProgressStatus?     @default(NEW_PERMIT) @map("work_progress_status")
+  progressPercentage          Int?                    @default(0) @map("progress_percentage") @db.SmallInt
+  workShift                   WorkShift?              @map("work_shift")
+  currentOperationalShiftId   Int?                    @unique @map("current_operational_shift_id")
+  currentOperationalSessionId Int?                    @unique @map("current_operational_session_id")
+
+  approvedValidityStart         DateTime? @map("approved_validity_start")
+  approvedValidityEnd           DateTime? @map("approved_validity_end")
+  activatedAt                   DateTime? @map("activated_at")
+  expiredAt                     DateTime? @map("expired_at")
+  closedAt                      DateTime? @map("closed_at")
+  cancelledAt                   DateTime? @map("cancelled_at")
+  completionConfirmedAt         DateTime? @map("completion_confirmed_at")
+  completionConfirmedBy         Int?      @map("completion_confirmed_by")
+  lifecycleVerificationRequired Boolean   @default(false) @map("lifecycle_verification_required")
+  lifecycleVerificationReason   String?   @map("lifecycle_verification_reason") @db.Text
+
   // Approval tracking
-  aaApprovedBy     Int?      @map("aa_approved_by")
-  aaApprovedAt     DateTime? @map("aa_approved_at")
-  aaComments       String?   @map("aa_comments") @db.Text
-  
-  scApprovedBy     Int?      @map("sc_approved_by")
-  scApprovedAt     DateTime? @map("sc_approved_at")
-  scComments       String?   @map("sc_comments") @db.Text
-  
-  rejectedBy       Int?      @map("rejected_by")
-  rejectedAt       DateTime? @map("rejected_at")
-  rejectionReason  String?   @map("rejection_reason") @db.Text
-  
+  aaApprovedBy Int?      @map("aa_approved_by")
+  aaApprovedAt DateTime? @map("aa_approved_at")
+  aaComments   String?   @map("aa_comments") @db.Text
+
+  scApprovedBy Int?      @map("sc_approved_by")
+  scApprovedAt DateTime? @map("sc_approved_at")
+  scComments   String?   @map("sc_comments") @db.Text
+
+  rejectedBy      Int?      @map("rejected_by")
+  rejectedAt      DateTime? @map("rejected_at")
+  rejectionReason String?   @map("rejection_reason") @db.Text
+
   // PTWC assignment tracking (for PA workflow)
-  ptwcAssignedBy   Int?      @map("ptwc_assigned_by")
-  ptwcAssignedAt   DateTime? @map("ptwc_assigned_at")
-  
+  ptwcAssignedBy Int?      @map("ptwc_assigned_by")
+  ptwcAssignedAt DateTime? @map("ptwc_assigned_at")
+
   // Legacy approval fields (for backward compatibility)
-  approvedBy       String?  @map("approved_by") @db.VarChar(255)
-  approvedAt       DateTime? @map("approved_at")
-  
-  userId           Int      @map("user_id")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  approvedBy String?   @map("approved_by") @db.VarChar(255)
+  approvedAt DateTime? @map("approved_at")
+
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  aaApprover User? @relation("AAApprovals", fields: [aaApprovedBy], references: [id])
-  scApprover User? @relation("SCApprovals", fields: [scApprovedBy], references: [id])
-  rejector   User? @relation("Rejections", fields: [rejectedBy], references: [id])
-  ptwcAssigner User? @relation("PTWCAssignments", fields: [ptwcAssignedBy], references: [id])
+  user                      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aaApprover                User?                 @relation("AAApprovals", fields: [aaApprovedBy], references: [id])
+  scApprover                User?                 @relation("SCApprovals", fields: [scApprovedBy], references: [id])
+  rejector                  User?                 @relation("Rejections", fields: [rejectedBy], references: [id])
+  ptwcAssigner              User?                 @relation("PTWCAssignments", fields: [ptwcAssignedBy], references: [id])
+  completionConfirmer       User?                 @relation("CompletionConfirmations", fields: [completionConfirmedBy], references: [id])
+  statusHistory             PermitStatusHistory[]
+  operationalShifts         OperationalShift[]
+  currentOperationalShift   OperationalShift?     @relation("CurrentOperationalShift", fields: [currentOperationalShiftId], references: [id], onDelete: SetNull)
+  currentOperationalSession OperationalSession?   @relation("CurrentOperationalSession", fields: [currentOperationalSessionId], references: [id], onDelete: SetNull)
+  progressUpdates           ProgressUpdate[]
+  progressCompliance        ProgressCompliance[]
+  notifications             Notification[]
 
+  @@index([lifecycleStatus])
+  @@index([approvedValidityEnd])
+  @@index([lifecycleVerificationRequired])
+  @@index([shiftOperationalStatus])
+  @@index([workShift])
   @@map("permit_planning")
+}
+
+model PermitStatusHistory {
+  id               Int                  @id @default(autoincrement())
+  permitId         Int                  @map("permit_id")
+  category         PermitStatusCategory
+  fromStatus       String?              @map("from_status") @db.VarChar(50)
+  toStatus         String               @map("to_status") @db.VarChar(50)
+  action           String?              @db.VarChar(100)
+  previousProgress Int?                 @map("previous_progress") @db.SmallInt
+  newProgress      Int?                 @map("new_progress") @db.SmallInt
+  effectiveAt      DateTime?            @map("effective_at")
+  reason           String?              @db.Text
+  details          String?              @db.Text
+  source           PermitStatusSource   @default(USER)
+  actorId          Int?                 @map("actor_id")
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  permit PermitPlanning @relation(fields: [permitId], references: [id], onDelete: Cascade)
+  actor  User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([permitId, createdAt])
+  @@map("permit_status_history")
+}
+
+model OperationalConfiguration {
+  id                  Int      @id @default(1)
+  dayShiftEnabled     Boolean  @default(false) @map("day_shift_enabled")
+  nightShiftEnabled   Boolean  @default(false) @map("night_shift_enabled")
+  reminderLeadMinutes Int      @default(60) @map("reminder_lead_minutes")
+  policyReference     String?  @map("policy_reference") @db.Text
+  updatedBy           Int?     @map("updated_by")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  updater User? @relation("OperationalConfigUpdaters", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("operational_configuration")
+}
+
+model OperationalShift {
+  id              Int                       @id @default(autoincrement())
+  permitId        Int                       @map("permit_id")
+  shiftDate       DateTime                  @map("shift_date") @db.Date
+  shiftType       WorkShift                 @map("shift_type")
+  scheduledStart  DateTime                  @map("scheduled_start")
+  scheduledEnd    DateTime                  @map("scheduled_end")
+  status          OperationalShiftStatus    @default(AWAITING_OPENING)
+  openedAt        DateTime?                 @map("opened_at")
+  lastReissuedAt  DateTime?                 @map("last_reissued_at")
+  closedAt        DateTime?                 @map("closed_at")
+  openedBy        Int?                      @map("opened_by")
+  closedBy        Int?                      @map("closed_by")
+  openingProgress Int?                      @map("opening_progress") @db.SmallInt
+  closingProgress Int?                      @map("closing_progress") @db.SmallInt
+  closureMethod   OperationalClosureMethod? @map("closure_method")
+  remarks         String?                   @db.Text
+  createdAt       DateTime                  @default(now()) @map("created_at")
+  updatedAt       DateTime                  @updatedAt @map("updated_at")
+
+  permit           PermitPlanning       @relation(fields: [permitId], references: [id], onDelete: Cascade)
+  opener           User?                @relation("OperationalShiftOpeners", fields: [openedBy], references: [id], onDelete: SetNull)
+  closer           User?                @relation("OperationalShiftClosers", fields: [closedBy], references: [id], onDelete: SetNull)
+  currentForPermit PermitPlanning?      @relation("CurrentOperationalShift")
+  sessions         OperationalSession[]
+  progressUpdates  ProgressUpdate[]
+  compliance       ProgressCompliance?
+  notifications    Notification[]
+
+  @@unique([permitId, shiftDate, shiftType])
+  @@index([permitId, scheduledStart])
+  @@index([status, scheduledEnd])
+  @@map("operational_shifts")
+}
+
+model OperationalSession {
+  id                 Int                       @id @default(autoincrement())
+  operationalShiftId Int                       @map("operational_shift_id")
+  segmentNumber      Int                      @map("segment_number")
+  openedAt           DateTime                  @map("opened_at")
+  closedAt           DateTime?                 @map("closed_at")
+  openedBy           Int                       @map("opened_by")
+  closedBy           Int?                      @map("closed_by")
+  openingProgress    Int                       @map("opening_progress") @db.SmallInt
+  closingProgress    Int?                      @map("closing_progress") @db.SmallInt
+  closureMethod      OperationalClosureMethod? @map("closure_method")
+  remarks            String?                   @db.Text
+  createdAt          DateTime                  @default(now()) @map("created_at")
+
+  shift            OperationalShift @relation(fields: [operationalShiftId], references: [id], onDelete: Cascade)
+  opener           User             @relation("OperationalSessionOpeners", fields: [openedBy], references: [id], onDelete: Restrict)
+  closer           User?            @relation("OperationalSessionClosers", fields: [closedBy], references: [id], onDelete: SetNull)
+  currentForPermit PermitPlanning?  @relation("CurrentOperationalSession")
+  progressUpdates  ProgressUpdate[]
+
+  @@unique([operationalShiftId, segmentNumber])
+  @@index([closedAt])
+  @@map("operational_sessions")
+}
+
+model ProgressUpdate {
+  id                   Int      @id @default(autoincrement())
+  permitId             Int      @map("permit_id")
+  operationalShiftId   Int?     @map("operational_shift_id")
+  operationalSessionId Int?     @map("operational_session_id")
+  previousPercentage   Int      @map("previous_percentage") @db.SmallInt
+  newPercentage        Int      @map("new_percentage") @db.SmallInt
+  remarks              String   @db.Text
+  actualUpdatedAt      DateTime @map("actual_updated_at")
+  updatedBy            Int      @map("updated_by")
+  isCorrection         Boolean  @default(false) @map("is_correction")
+  correctionOfId       Int?     @map("correction_of_id")
+  correctionReason     String?  @map("correction_reason") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  permit       PermitPlanning      @relation(fields: [permitId], references: [id], onDelete: Cascade)
+  shift        OperationalShift?   @relation(fields: [operationalShiftId], references: [id], onDelete: SetNull)
+  session      OperationalSession? @relation(fields: [operationalSessionId], references: [id], onDelete: SetNull)
+  updater      User                @relation("ProgressUpdaters", fields: [updatedBy], references: [id], onDelete: Restrict)
+  correctionOf ProgressUpdate?     @relation("ProgressCorrections", fields: [correctionOfId], references: [id], onDelete: SetNull)
+  corrections  ProgressUpdate[]    @relation("ProgressCorrections")
+
+  @@index([permitId, actualUpdatedAt])
+  @@index([operationalShiftId, actualUpdatedAt])
+  @@map("progress_updates")
+}
+
+model ProgressCompliance {
+  id                    Int                      @id @default(autoincrement())
+  permitId              Int                      @map("permit_id")
+  operationalShiftId    Int                      @map("operational_shift_id")
+  reminderAt            DateTime                 @map("reminder_at")
+  reminderSentAt        DateTime?                @map("reminder_sent_at")
+  dueAt                 DateTime                 @map("due_at")
+  status                ProgressComplianceStatus @default(PENDING)
+  firstProgressUpdateId Int?                     @map("first_progress_update_id")
+  missedAt              DateTime?                @map("missed_at")
+  lateReportedAt        DateTime?                @map("late_reported_at")
+  lateProgressUpdateId  Int?                     @map("late_progress_update_id")
+  createdAt             DateTime                 @default(now()) @map("created_at")
+  updatedAt             DateTime                 @updatedAt @map("updated_at")
+
+  permit PermitPlanning   @relation(fields: [permitId], references: [id], onDelete: Cascade)
+  shift  OperationalShift @relation(fields: [operationalShiftId], references: [id], onDelete: Cascade)
+
+  @@unique([operationalShiftId])
+  @@index([status, dueAt])
+  @@map("progress_compliance")
+}
+
+model Notification {
+  id                 Int                @id @default(autoincrement())
+  userId             Int                @map("user_id")
+  permitId           Int?               @map("permit_id")
+  operationalShiftId Int?               @map("operational_shift_id")
+  type               NotificationType
+  title              String             @db.VarChar(255)
+  message            String             @db.Text
+  status             NotificationStatus @default(UNREAD)
+  dedupeKey          String             @unique @map("dedupe_key") @db.VarChar(255)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  readAt             DateTime?          @map("read_at")
+
+  user   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permit PermitPlanning?   @relation(fields: [permitId], references: [id], onDelete: Cascade)
+  shift  OperationalShift? @relation(fields: [operationalShiftId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@map("notifications")
 }
 
 // Organization Structure model
@@ -156,10 +364,10 @@ model OrganizationStructure {
 enum Role {
   ADMIN
   USER
-  PTWC     // Permit to Work Controller - membuat permit
-  AA       // Area Authority - approve permit
-  SC       // Site Controller - approve permit
-  PA       // Performing Authority - pelaksana pekerjaan
+  PTWC // Permit to Work Controller - membuat permit
+  AA // Area Authority - approve permit
+  SC // Site Controller - approve permit
+  PA // Performing Authority - pelaksana pekerjaan
 
   @@map("role")
 }
@@ -173,24 +381,24 @@ enum GoalStatus {
 }
 
 enum LocationZone {
-  PRC  // Processing/Production Area
-  UTL  // Utilities Area
-  BLD  // Building/Office Area
-  GMS  // Gas Metering Station
-  CCR  // Central Control Room
-  OY   // Open Yard
-  NBL  // New Building/Laboratory
-  WS   // Workshop/Warehouse
-  
+  PRC // Processing/Production Area
+  UTL // Utilities Area
+  BLD // Building/Office Area
+  GMS // Gas Metering Station
+  CCR // Central Control Room
+  OY // Open Yard
+  NBL // New Building/Laboratory
+  WS // Workshop/Warehouse
+
   @@map("location_zone")
 }
 
 enum WorkType {
-  COLD_WORK           // Cold Work (pin biru)
-  COLD_WORK_BREAKING  // Cold Work - breaking containment (pin hitam)
-  HOT_WORK_SPARK      // Hot work - spark potential (pin kuning)
-  HOT_WORK_FLAME      // Hot work - naked flame (pin merah)
-  
+  COLD_WORK // Cold Work (pin biru)
+  COLD_WORK_BREAKING // Cold Work - breaking containment (pin hitam)
+  HOT_WORK_SPARK // Hot work - spark potential (pin kuning)
+  HOT_WORK_FLAME // Hot work - naked flame (pin merah)
+
   @@map("work_type")
 }
 
@@ -199,23 +407,134 @@ enum RiskLevel {
   MEDIUM
   HIGH
   CRITICAL
-  
+
   @@map("risk_level")
 }
 
 enum PermitStatus {
   DRAFT
-  PENDING_PTWC        // Submitted by PA, waiting for PTWC to assign number
-  SUBMITTED           // Submit oleh PTWC
+  PENDING_PTWC // Submitted by PA, waiting for PTWC to assign number
+  SUBMITTED // Submit oleh PTWC
   PENDING_AA_APPROVAL // Menunggu approval dari AA
   PENDING_SC_APPROVAL // Menunggu approval dari SC (setelah AA approve)
-  AA_APPROVED         // Disetujui oleh AA, menunggu SC
-  FULLY_APPROVED      // Disetujui oleh AA dan SC
-  REJECTED_BY_AA      // Ditolak oleh AA
-  REJECTED_BY_SC      // Ditolak oleh SC
-  ACTIVE              // Permit aktif (tampil di site plot)
+  AA_APPROVED // Disetujui oleh AA, menunggu SC
+  FULLY_APPROVED // Disetujui oleh AA dan SC
+  REJECTED_BY_AA // Ditolak oleh AA
+  REJECTED_BY_SC // Ditolak oleh SC
+  ACTIVE // Permit aktif (tampil di site plot)
   COMPLETED
   CANCELLED
-  
+  EXPIRED
+  CLOSED
+
   @@map("permit_status")
+}
+
+enum PermitLifecycleStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  CLOSED
+  EXPIRED
+  CANCELLED
+  REJECTED
+
+  @@map("permit_lifecycle_status")
+}
+
+enum WorkShift {
+  DAY
+  NIGHT
+
+  @@map("work_shift")
+}
+
+enum ShiftOperationalStatus {
+  NOT_APPLICABLE
+  AWAITING_OPENING
+  OPEN
+  TEMPORARILY_CLOSED
+  AWAITING_REISSUANCE
+  CLOSED
+  NOT_OPENED
+
+  @@map("shift_operational_status")
+}
+
+enum WorkProgressStatus {
+  NEW_PERMIT
+  IN_PROGRESS
+  SUSPEND
+  COMPLETED
+  INCOMPLETE
+
+  @@map("work_progress_status")
+}
+
+enum OperationalShiftStatus {
+  AWAITING_OPENING
+  OPEN
+  TEMPORARILY_CLOSED
+  AWAITING_REISSUANCE
+  CLOSED
+
+  @@map("operational_shift_status")
+}
+
+enum OperationalClosureMethod {
+  AUTOMATIC_SHIFT_END
+  MANUAL
+  PERMANENT_COMPLETION
+  EXPIRATION
+  CANCELLATION
+
+  @@map("operational_closure_method")
+}
+
+enum ProgressComplianceStatus {
+  PENDING
+  ON_TIME
+  MISSED
+
+  @@map("progress_compliance_status")
+}
+
+enum NotificationType {
+  PENDING_APPROVAL
+  PERMIT_ACTIVATED
+  INITIAL_OPENING_REQUIRED
+  SHIFT_APPROACHING_COMPLETION
+  MISSING_PROGRESS_UPDATE
+  TEMPORARY_SHIFT_CLOSURE
+  AWAITING_REISSUANCE
+  APPROACHING_EXPIRATION
+  PERMIT_EXPIRED
+  PERMIT_CLOSED
+
+  @@map("notification_type")
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+
+  @@map("notification_status")
+}
+
+enum PermitStatusCategory {
+  LIFECYCLE
+  APPROVAL
+  SHIFT_OPERATIONAL
+  WORK_PROGRESS
+
+  @@map("permit_status_category")
+}
+
+enum PermitStatusSource {
+  USER
+  SYSTEM
+  MIGRATION
+
+  @@map("permit_status_source")
 }

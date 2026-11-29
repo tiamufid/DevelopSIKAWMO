@@ -1,19 +1,27 @@
 import { prisma } from '@/lib/prisma';
 import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { resolvePermitWorkShift } from '@/lib/permitWorkShift';
+import { badRequest, canAccessPermit, canDeletePermit, canEditPermit, forbidden, notFound, parseId, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
 
 // GET - Mendapatkan permit planning berdasarkan ID
 export async function GET(request, { params }) {
   try {
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA', 'AA', 'SC']);
+    if (auth.response) return auth.response;
+
     const { id } = await params;
-    
+    const permitId = parseId(id);
+    if (!permitId) return badRequest('Invalid permit ID');
+
     const permit = await prisma.permitPlanning.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: permitId },
       include: {
         user: {
           select: {
             id: true,
             name: true,
-            email: true
+            email: true,
+            role: true
           }
         },
         aaApprover: {
@@ -34,10 +42,10 @@ export async function GET(request, { params }) {
     });
 
     if (!permit) {
-      return Response.json({
-        success: false,
-        message: 'Permit not found'
-      }, { status: 404 });
+      return notFound('Permit not found');
+    }
+    if (!canAccessPermit(auth.user, permit)) {
+      return forbidden('You are not allowed to access this permit');
     }
     
     return Response.json({
@@ -49,8 +57,7 @@ export async function GET(request, { params }) {
     
     return Response.json({
       success: false,
-      message: 'Failed to fetch permit',
-      error: error.message
+      message: 'Failed to fetch permit'
     }, { status: 500 });
   }
 }
@@ -58,48 +65,51 @@ export async function GET(request, { params }) {
 // PUT - Update permit planning
 export async function PUT(request, { params }) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA']);
+    if (auth.response) return auth.response;
+    const user = auth.user;
+
     const { id } = await params;
+    const permitId = parseId(id);
+    if (!permitId) return badRequest('Invalid permit ID');
+
     const body = await request.json();
-    const userId = Number.parseInt(body.userId, 10);
-    
-    // Check if permit exists
     const existingPermit = await prisma.permitPlanning.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: permitId },
       include: { user: { select: { role: true } } }
     });
-    
+
     if (!existingPermit) {
-      return Response.json({
-        success: false,
-        message: 'Permit not found'
-      }, { status: 404 });
+      return notFound('Permit not found');
     }
-
-    const user = Number.isInteger(userId)
-      ? await prisma.user.findUnique({ where: { id: userId } })
-      : null;
-    if (!user) {
-      return Response.json({ success: false, message: 'User not found' }, { status: 404 });
-    }
-
-    if (existingPermit.workProgress === 'Completed') {
-      return Response.json({
-        success: false,
-        message: 'Permit dengan work progress Completed tidak dapat diedit lagi'
-      }, { status: 403 });
-    }
-
-    const ownsPermit = existingPermit.userId === userId;
-    const canEditOwnDraft = ownsPermit && existingPermit.status === 'DRAFT'
-      && ['PA', 'PTWC'].includes(user.role);
     const canReviewPARequest = user.role === 'PTWC'
       && existingPermit.status === 'PENDING_PTWC'
       && existingPermit.user?.role === 'PA';
-    if (user.role !== 'ADMIN' && !canEditOwnDraft && !canReviewPARequest) {
-      return Response.json({
-        success: false,
-        message: 'You are not allowed to edit this permit'
-      }, { status: 403 });
+    if (!canEditPermit(user, existingPermit)) {
+      return forbidden('You are not allowed to edit this permit');
+    }
+
+    const configuration = await prisma.operationalConfiguration.findUnique({ where: { id: 1 } });
+    let workShift;
+    try {
+      workShift = resolvePermitWorkShift(body.workShift, configuration, { fallback: existingPermit.workShift });
+    } catch (error) {
+      return badRequest(error.message);
+    }
+
+    const parsedStartDate = new Date(body.startDate);
+    const parsedEndDate = new Date(body.endDate);
+    if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
+      return badRequest('Start date and end date must be valid dates');
+    }
+    if (parsedEndDate <= parsedStartDate) {
+      return badRequest('End date must be after start date');
+    }
+    if (body.permitNumber != null && typeof body.permitNumber !== 'string') {
+      return badRequest('Permit number must be a string');
     }
 
     let documentsForStorage = body.relatedDocuments
@@ -189,7 +199,7 @@ export async function PUT(request, { params }) {
       const permitWithSameNumber = await prisma.permitPlanning.findFirst({
         where: { 
           permitNumber,
-          id: { not: parseInt(id) } // Exclude current permit from check
+          id: { not: permitId } // Exclude current permit from check
         }
       });
       
@@ -202,18 +212,24 @@ export async function PUT(request, { params }) {
     }
     
     // Update permit
-    const updatedPermit = await prisma.permitPlanning.update({
-      where: { id: parseInt(id) },
+    const updated = await prisma.permitPlanning.updateMany({
+      where: {
+        id: permitId,
+        status: existingPermit.status,
+        lifecycleStatus: existingPermit.lifecycleStatus,
+        workProgress: { not: 'Completed' },
+      },
       data: {
         permitNumber,
         workDescription: body.workDescription,
-        workLocation: body.workLocation || body.zone, // fallback to zone if workLocation not provided
+        workLocation: body.workLocation || body.zone,
         areaName: body.areaName || existingPermit.areaName || 'ORF',
         workType: body.workType,
         zone: body.zone || existingPermit.zone || null,
         riskLevel: body.riskLevel,
-        startDate: new Date(body.startDate),
-        endDate: new Date(body.endDate),
+        workShift,
+        startDate: parsedStartDate,
+        endDate: parsedEndDate,
         performingAuthority: body.performingAuthority,
         company: body.company,
         areaAuthority: body.areaAuthority,
@@ -230,17 +246,24 @@ export async function PUT(request, { params }) {
         gasMeasurement: body.gasMeasurement ? JSON.stringify(body.gasMeasurement) : existingPermit.gasMeasurement,
         coordinates: body.coordinates ? (typeof body.coordinates === 'string' ? body.coordinates : JSON.stringify(body.coordinates)) : null,
         status: existingPermit.status,
-        updatedAt: new Date()
+        updatedAt: new Date(),
       },
+    });
+    if (updated.count !== 1) {
+      return Response.json({ success: false, message: 'Permit changed. Refresh before editing.' }, { status: 409 });
+    }
+
+    const updatedPermit = await prisma.permitPlanning.findUnique({
+      where: { id: permitId },
       include: {
         user: {
           select: {
             id: true,
             name: true,
-            email: true
-          }
-        }
-      }
+            email: true,
+          },
+        },
+      },
     });
     
     return Response.json({
@@ -253,8 +276,7 @@ export async function PUT(request, { params }) {
     
     return Response.json({
       success: false,
-      message: 'Failed to update permit',
-      error: error.message
+      message: 'Failed to update permit'
     }, { status: 500 });
   }
 }
@@ -262,37 +284,40 @@ export async function PUT(request, { params }) {
 // DELETE - Hapus permit planning
 export async function DELETE(request, { params }) {
   try {
+    const csrfError = validateCsrf(request);
+    if (csrfError) return csrfError;
+
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC', 'PA']);
+    if (auth.response) return auth.response;
+
     const { id } = await params;
-    
-    // Check if permit exists
+    const permitId = parseId(id);
+    if (!permitId) return badRequest('Invalid permit ID');
+
     const existingPermit = await prisma.permitPlanning.findUnique({
-      where: { id: parseInt(id) }
+      where: { id: permitId }
     });
-    
-    if (!existingPermit) {
-      return Response.json({
-        success: false,
-        message: 'Permit not found'
-      }, { status: 404 });
+    if (!existingPermit) return notFound('Permit not found');
+    if (!canDeletePermit(auth.user, existingPermit)) {
+      return forbidden('You are not allowed to delete this permit');
     }
-    
-    
-    // Delete permit
-    await prisma.permitPlanning.delete({
-      where: { id: parseInt(id) }
+
+    const deleted = await prisma.permitPlanning.deleteMany({
+      where: { id: permitId, status: 'DRAFT', lifecycleStatus: 'DRAFT' },
     });
-    
+    if (deleted.count !== 1) {
+      return Response.json({ success: false, message: 'Only unchanged draft permits can be deleted' }, { status: 409 });
+    }
+
     return Response.json({
       success: true,
       message: 'Permit deleted successfully'
     });
   } catch (error) {
     console.error('Error deleting permit:', error);
-    
     return Response.json({
       success: false,
-      message: 'Failed to delete permit',
-      error: error.message
+      message: 'Failed to delete permit'
     }, { status: 500 });
   }
 }

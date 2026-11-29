@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Input from "../components/Input";
@@ -15,6 +15,17 @@ export default function Login() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [nextPath, setNextPath] = useState("/dashboard");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSessionExpired(params.get("expired") === "1");
+    const next = params.get("next");
+    if (next?.startsWith("/") && !next.startsWith("//")) {
+      setNextPath(next);
+    }
+  }, []);
 
   const handleChange = (e) => {
     setFormData({
@@ -44,8 +55,8 @@ export default function Login() {
         // Simpan user data ke localStorage
         localStorage.setItem('user', JSON.stringify(result.user));
         
-        // Redirect ke dashboard
-        router.push('/dashboard');
+        // Redirect ke halaman yang diminta setelah login ulang
+        router.push(nextPath);
       } else {
         setError(result.message || 'Login failed');
       }
@@ -128,6 +139,13 @@ export default function Login() {
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-8">
+            {/* Session Message */}
+            {sessionExpired && (
+              <div className="bg-amber-100 border border-amber-400 text-amber-800 px-4 py-3 rounded mb-4">
+                Session telah berakhir. Silakan login kembali. Draf permit baru di tab ini dapat dipulihkan setelah login dengan akun yang sama.
+              </div>
+            )}
+
             {/* Error Message */}
             {error && (
               <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">

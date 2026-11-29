@@ -5,31 +5,52 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --turbopack",
+    "dev:local": "node scripts/local_database.mjs dev",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "db:seed": "node prisma/seed.js",
+    "db:seed:local": "node scripts/local_database.mjs run prisma/seed.js",
     "db:studio": "npx prisma studio",
     "db:migrate": "npx prisma migrate dev",
+    "db:migrate:local": "node scripts/local_database.mjs run ./node_modules/prisma/build/index.js migrate deploy",
+    "db:local": "node scripts/local_database.mjs server",
     "db:generate": "npx prisma generate",
-    "db:push": "npx prisma db push"
+    "db:push": "npx prisma db push",
+    "db:backup": "node --env-file=.env scripts/backup_database.mjs",
+    "test:phase2a": "node --test tests/authSession.test.js && node scripts/verify_phase2a.mjs",
+    "test:phase2b": "node scripts/verify_phase2b.mjs",
+    "test:phase3": "node --test tests/permitLifecycle.test.js tests/permitLifecycleMigration.test.js",
+    "test:phase3:api": "node scripts/verify_phase3.mjs",
+    "test:phase45": "node --test tests/operationalShift.test.js tests/operationalShiftService.test.js tests/permitOperationalMigration.test.js",
+    "test:phase45:api": "node scripts/verify_phase45_api.mjs",
+    "lifecycle:run": "node scripts/run_permit_lifecycle.mjs",
+    "lifecycle:run:local": "node scripts/local_database.mjs run scripts/run_permit_lifecycle.mjs"
   },
   "dependencies": {
-    "@prisma/client": "^6.14.0",
+    "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.2",
     "exceljs": "^4.4.0",
     "jsonwebtoken": "^9.0.2",
     "mysql2": "^3.14.3",
     "next": "^15.5.28",
-    "prisma": "^6.14.0",
+    "prisma": "^6.19.3",
     "react": "^19.1.10",
     "react-dom": "^19.1.10"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
     "@tailwindcss/postcss": "^4",
     "tailwindcss": "^4"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.0",
+    "effect": "3.22.5",
+    "postcss": "8.5.34",
+    "uuid": "11.1.1"
   }
 }
