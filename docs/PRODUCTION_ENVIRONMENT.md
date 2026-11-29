@@ -10,7 +10,7 @@ Dokumen ini merinci konfigurasi yang wajib disiapkan pada hosting production. Ja
 | `DIRECT_URL` | Koneksi langsung untuk migration | Host/port direct sesuai panel Supabase; jangan menggunakan endpoint HTTP |
 | `AUTH_SECRET` | Penandatanganan session JWT | Minimal 32 karakter acak; gunakan secret baru yang tidak pernah dibagikan |
 | `AUTH_SESSION_HOURS` | Durasi session | Bilangan bulat 1–24; default 8 jam |
-| `CRON_SECRET` | Autentikasi endpoint scheduler lifecycle | Minimal 32 karakter acak; wajib untuk `/api/permit-lifecycle/run` dan Vercel Cron |
+| `CRON_SECRET` | Autentikasi endpoint scheduler lifecycle | Minimal 32 karakter acak; nilainya harus sama di Vercel Production dan Supabase Vault |
 
 `AUTH_SECRET` tidak memiliki fallback production. Jika variable belum diisi, login akan gagal dengan aman dan tidak menerbitkan cookie session.
 
@@ -37,7 +37,7 @@ Nilai default masih 8 jam dan tidak otomatis diperpanjang menjadi 12 jam. `AUTH_
 1. `DATABASE_URL` dan `DIRECT_URL` sudah diisi dengan credential production yang baru.
 2. `AUTH_SECRET` sudah berupa secret acak baru, minimal 32 karakter.
 3. `AUTH_SESSION_HOURS` sesuai kebijakan dan masih dalam rentang 1–24.
-4. `CRON_SECRET` berupa secret acak baru minimal 32 karakter; `vercel.json` menjadwalkan `/api/permit-lifecycle/run` setiap jam.
+4. `CRON_SECRET` tersedia di Vercel Production. Job Supabase Cron aktif setiap jam dan hasil HTTP dari endpoint production sudah diverifikasi.
 5. `.env` tidak pernah di-commit; `.env.example` hanya berisi placeholder.
 6. Build, migration test, dan regression test berhasil pada database development/test.
 7. Cookie session hanya dikirim melalui HTTPS di production.
@@ -74,11 +74,11 @@ Kompatibilitas override diverifikasi melalui Prisma Client generation, productio
 
 ## Scheduler Permit Lifecycle
 
-Branch preview di Vercel Hobby memakai `vercel.json` tanpa cron karena Vercel memvalidasi batas jadwal harian saat deployment. Endpoint scheduler tetap dapat diuji dengan `CRON_SECRET`. Sebelum promosi ke production, sediakan scheduler setiap jam dan konfigurasi cron yang sesuai dengan paket hosting.
+Scheduler production menggunakan job Supabase Cron `sikawmo-production-permit-lifecycle` dengan jadwal `0 * * * *`. Job memanggil `GET /api/permit-lifecycle/run` pada domain production melalui ekstensi `http` di schema privat `sikawmo_scheduler`. Header otorisasi mengambil nilai `sikawmo_production_cron_secret` dari Supabase Vault saat job berjalan. Simpan nilai yang sama di Vercel Production. Setelah rotasi secret Vercel, redeploy agar nilai baru berlaku.
 
-`vercel.json` menjalankan `GET /api/permit-lifecycle/run` setiap jam dengan header `Authorization: Bearer <CRON_SECRET>`. Scheduler hanya memproses permit `APPROVED` atau `ACTIVE` yang memiliki masa berlaku valid, mengaktifkan permit saat awal masa berlaku, menutup permit yang memiliki konfirmasi PTWC valid sebelum mengeluarkan keputusan expiry, lalu menandai permit kedaluwarsa. Proses bersifat idempotent dan menggunakan expected-state guard.
+Definisi job tersedia di [permit-lifecycle-cron.sql](../database/permit-lifecycle-cron.sql). Pantau Supabase Cron → Jobs → Run history. Job berstatus `succeeded` hanya setelah endpoint mengembalikan HTTP 200 dan respons JSON mengonfirmasi eksekusi. Jika gagal, detail run memuat status HTTP atau error koneksi. Role aplikasi tidak memiliki akses ke schema `sikawmo_scheduler`.
 
-Endpoint juga tidak boleh dipanggil tanpa `CRON_SECRET`. Pembacaan daftar permit, dashboard, peta, dan export menjalankan scheduler yang sama agar status tidak tertinggal ketika halaman dibuka. Untuk eksekusi manual pada database productiongunakan proses terjadwal yang terkontrol dan jangan menaruh `CRON_SECRET` pada URL atau log.
+Endpoint menolak request tanpa bearer secret yang valid. Daftar permit, dashboard, peta, dan export tetap menjalankan scheduler yang sama untuk memperbarui status saat data dibaca. Simpan secret di Vault dan pengaturan environment Vercel serta hindari memasukkannya ke URL, SQL job, dan log.
 
 ## Perintah verifikasi lokal
 
