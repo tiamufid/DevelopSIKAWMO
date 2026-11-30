@@ -141,6 +141,7 @@ import {
   normalizeGasMeasurement,
   normalizeOtherDocumentEntries,
   durationText,
+  requiredPtwDocumentKeys,
   workScheduleWibInput,
   workScheduleWibDate,
 } from "@/lib/ptwForm";
@@ -233,6 +234,7 @@ export default function PermitPlanningForm({
 }) {
   const [formData, setFormData] = useState(createEmptyFormData);
   const [operationalConfiguration, setOperationalConfiguration] = useState(null);
+  const [shiftLoadError, setShiftLoadError] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
@@ -251,14 +253,13 @@ export default function PermitPlanningForm({
 
   useEffect(() => {
     let active = true;
-    apiFetch('/api/operational-config')
+    apiFetch('/api/operational-config', { cache: 'no-store' })
       .then(async (response) => {
         const result = await response.json();
-        if (active && response.ok && result.success) {
-          setOperationalConfiguration(result.data);
-        }
+        if (!response.ok || !result.success) throw new Error('Shift configuration unavailable');
+        if (active) setOperationalConfiguration(result.data);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setShiftLoadError(true); });
     return () => { active = false; };
   }, []);
 
@@ -351,21 +352,7 @@ export default function PermitPlanningForm({
     red: "#C00000",
   };
 
-  const requiredDocumentKeys = new Set(formData.workType ? ["ra", "jsa"] : []);
-  if (formData.workType === "COLD_WORK") {
-    requiredDocumentKeys.add("workProcedure");
-  } else if (formData.workType === "COLD_WORK_BREAKING") {
-    ["icc", "workProcedure", "swc"].forEach((key) => requiredDocumentKeys.add(key));
-  } else if (formData.workType === "HOT_WORK_FLAME") {
-    ["icc", "workProcedure", "swc"].forEach((key) => requiredDocumentKeys.add(key));
-  } else if (formData.workType === "HOT_WORK_SPARK") {
-    requiredDocumentKeys.add("workProcedure");
-    const activities = formData.gasMeasurement.criticalActivities || [];
-    if (activities.includes("live_electrical")) requiredDocumentKeys.add("icc");
-    if (activities.some((key) => ["working_at_height", "critical_lift", "ground_disturbance"].includes(key))) {
-      requiredDocumentKeys.add("swc");
-    }
-  }
+  const requiredDocumentKeys = requiredPtwDocumentKeys(formData.workType, formData.gasMeasurement.criticalActivities);
 
   // Checklist dokumen mengikuti dua kolom lembar PTW.
 
@@ -1144,7 +1131,7 @@ export default function PermitPlanningForm({
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary text-sm disabled:bg-gray-100 disabled:text-gray-500"
             >
               <option value="">
-                {workShiftEnabled ? "Pilih work shift" : "Kebijakan shift belum diaktifkan"}
+                {workShiftEnabled ? "Pilih work shift" : shiftLoadError ? "Konfigurasi shift gagal dimuat" : operationalConfiguration ? "Kebijakan shift belum diaktifkan" : "Memuat konfigurasi shift?"}
               </option>
               {operationalConfiguration?.dayShiftEnabled && (
                 <option value="DAY">Day — 06:00–18:00 WIB</option>
@@ -1679,7 +1666,7 @@ export default function PermitPlanningForm({
           {editData && (editData.status === 'DRAFT' || isPTWCReview) && (
             <Button 
               type="button" 
-              disabled={loading || submittingForApproval}
+              disabled={loading || submittingForApproval || !workShiftEnabled}
               onClick={() => handleSubmitForApproval(editData.id)}
               className="flex items-center gap-2 bg-gradient-to-r from-green-600 to-green-500 hover:from-green-700 hover:to-green-600 text-white"
             >

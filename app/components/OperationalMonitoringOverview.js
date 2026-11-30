@@ -6,7 +6,7 @@ import OperationalConfigurationPanel from './OperationalConfigurationPanel';
 import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
-  PROGRESS_LABELS,
+  workProgressLabel,
   WORK_SHIFT_LABELS,
   displayLabel, formatCumulativeProgress,
   formatWibDate,
@@ -294,7 +294,7 @@ export default function OperationalMonitoringOverview({ data, user, onRefresh, o
                   <td className="px-4 py-3"><StatusBadge value={permit.lifecycleStatus} labels={LIFECYCLE_LABELS} /></td>
                   <td className="px-4 py-3"><StatusBadge value={requiresOperationalVerification(permit) ? 'VERIFICATION' : permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} />{requiresOperationalVerification(permit) && <p className="mt-1 max-w-xs text-[11px] text-red-700">{permit.lifecycleVerificationReason || 'Status operasional perlu diverifikasi.'}</p>}</td>
                   <td className="px-4 py-3 text-xs">{permit.workShift || '—'}</td>
-                  <td className="px-4 py-3"><p className="font-semibold">{formatCumulativeProgress(permit.progressPercentage)}</p><p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p></td>
+                  <td className="px-4 py-3"><p className="font-semibold">{formatCumulativeProgress(permit.progressPercentage)}</p><p className="text-xs text-gray-500">{workProgressLabel(permit)}</p></td>
                   <td className="px-4 py-3 text-xs"><p>{formatWibDate(permit.approvedValidityStart)}</p><p className="text-gray-500">s/d {formatWibDate(permit.approvedValidityEnd)}</p></td>
                   <td className="px-4 py-3"><button type="button" onClick={() => onSelectPermit(permit)} className="font-semibold text-primary hover:underline">Detail</button></td>
                 </tr>

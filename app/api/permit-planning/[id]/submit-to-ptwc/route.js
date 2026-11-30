@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { normalizeOtherDocumentEntries, requiredPtwDocumentKeys } from '@/lib/ptwForm';
 import { badRequest, conflict, forbidden, notFound, parseId, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
 import { submitPermitToPTWC } from '@/lib/permitLifecycleService';
 import { assertPermitWorkShift } from '@/lib/permitWorkShift';
@@ -69,24 +69,11 @@ export async function POST(request, { params }) {
       return Response.json({ success: false, message: 'Invalid permit pack data' }, { status: 400 });
     }
 
-    const requiredDocumentKeys = new Set(['ra', 'jsa']);
-    if (permit.workType === 'COLD_WORK') {
-      requiredDocumentKeys.add('workProcedure');
-    } else if (permit.workType === 'COLD_WORK_BREAKING' || permit.workType === 'HOT_WORK_FLAME') {
-      ['icc', 'workProcedure', 'swc'].forEach((key) => requiredDocumentKeys.add(key));
-    } else if (permit.workType === 'HOT_WORK_SPARK') {
-      requiredDocumentKeys.add('workProcedure');
-      const activities = Array.isArray(gasMeasurement.criticalActivities)
-        ? gasMeasurement.criticalActivities
-        : [];
-      if (!activities.length) {
-        return Response.json({ success: false, message: 'Select at least one critical work activity' }, { status: 400 });
-      }
-      if (activities.includes('live_electrical')) requiredDocumentKeys.add('icc');
-      if (activities.some((key) => ['working_at_height', 'critical_lift', 'ground_disturbance'].includes(key))) {
-        requiredDocumentKeys.add('swc');
-      }
+    const activities = gasMeasurement?.criticalActivities;
+    if (permit.workType === 'HOT_WORK_SPARK' && (!Array.isArray(activities) || activities.length === 0)) {
+      return badRequest('Select at least one critical work activity');
     }
+    const requiredDocumentKeys = requiredPtwDocumentKeys(permit.workType, activities);
 
     for (const key of requiredDocumentKeys) {
       if (!documents[key]?.checked) {

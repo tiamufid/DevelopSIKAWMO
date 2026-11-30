@@ -609,8 +609,10 @@ try {
     workShift: currentShift.shiftType, recordsReviewed: true,
     documentReference: 'Test signed PTW record', remarks: 'Reviewed approved shift and signed PTW file',
   };
-  response = await api(verificationPath, { session: sessions.PTWC.cookie, method: 'POST', body: review });
-  verify('PTWC cannot verify a legacy permit', response.status, 403);
+  response = await api(verificationPath, { session: sessions.PTWC2.cookie, method: 'POST', body: review });
+  verify('unassigned PTWC cannot verify a legacy permit', response.status, 403);
+  response = await api(verificationPath, { session: sessions.PA.cookie, method: 'POST', body: review });
+  verify('PA cannot verify a legacy permit', response.status, 403);
   response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: { ...review, remarks: '' } });
   verify('legacy verification requires remarks', response.status, 400);
   response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: review });
@@ -628,10 +630,10 @@ try {
   });
   verify('verification-required permit cannot be opened', response.status, 409);
   response = await api(verificationPath, {
-    session: sessions.ADMIN.cookie, method: 'POST',
-    body: { ...review, approvedValidityStart: startDate.toISOString(), approvedValidityEnd: endDate.toISOString(), progressPercentage: 0, neverOpened: true },
+    session: sessions.PTWC.cookie, method: 'POST',
+    body: { ...review, approvedValidityStart: startDate.toISOString(), approvedValidityEnd: endDate.toISOString(), progressPercentage: 0, neverOpened: true, historicalEvidence: 'Signed register reviewed' },
   });
-  verify('Admin can verify documented assignment with valid approvals', response.status, 200);
+  verify('responsible PTWC can verify documented assignment with valid approvals', response.status, 200);
   verify('verified legacy permit awaits explicit opening', response.json.data.permit.shiftOperationalStatus, 'AWAITING_OPENING');
   verify('verification restores documented zero progress', response.json.data.permit.progressPercentage, 0);
   verify('verification restores documented approved start', response.json.data.permit.approvedValidityStart, startDate.toISOString());
@@ -639,9 +641,10 @@ try {
   response = await api(`/api/permit-planning/${legacy.id}/operational-history`, { session: sessions.ADMIN.cookie });
   verify('verification creates no historical shifts', response.json.data.shifts.length, 0);
   verify('verification creates no historical progress', response.json.data.progressUpdates.length, 0);
-  verifyTrue('verification audit preserves remarks and authenticated Admin', response.json.data.statusHistory.some(
-    (entry) => entry.action === 'LEGACY_VERIFICATION_CLEARED' && entry.reason === review.remarks && entry.actorId === sessions.ADMIN.user.id
-      && entry.previousProgress === null && entry.newProgress === 0 && JSON.parse(entry.details).documentReference === review.documentReference,
+  verifyTrue('verification audit preserves remarks and authenticated PTWC role', response.json.data.statusHistory.some(
+    (entry) => entry.action === 'LEGACY_VERIFICATION_CLEARED' && entry.reason === review.remarks && entry.actorId === sessions.PTWC.user.id
+      && entry.previousProgress === null && entry.newProgress === 0 && JSON.parse(entry.details).documentReference === review.documentReference
+      && JSON.parse(entry.details).actorRole === 'PTWC' && JSON.parse(entry.details).historicalEvidence === 'Signed register reviewed',
   ));
   response = await api('/api/dashboard/permits', { session: sessions.PTWC.cookie });
   verify('Dashboard counts the verified permit as awaiting opening', response.json.data.monitoring.operational.awaitingOpening, 1);

@@ -377,3 +377,36 @@ test('verified legacy progress preserves evidence without inventing a historic s
   assert.equal(audit.newProgress, 55);
   assert.equal(JSON.parse(audit.details).documentReference, review.documentReference);
 });
+
+test('responsible PTWC can verify an existing closed session without recreating or reopening it', async () => {
+  const permit = await makeActive({
+    aaApprovedBy: users.AA.id, aaApprovedAt: wib('2026-11-29T05:00'),
+    scApprovedBy: users.SC.id, scApprovedAt: wib('2026-11-29T05:00'),
+  });
+  await runOperationalScheduler(prisma, { at: wib('2026-11-29T06:00') });
+  const opened = await openPermit(prisma, {
+    permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T07:00'), formalPtwRequirementsConfirmed: true,
+  });
+  await recordPermitProgress(prisma, {
+    permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T08:00'), percentage: 32, remarks: 'Measured progress',
+  });
+  await closeCurrentShift(prisma, {
+    permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T09:00'), remarks: 'Signed shift handover',
+  });
+  await prisma.permitPlanning.update({
+    where: { id: permit.id }, data: { lifecycleVerificationRequired: true, progressPercentage: null },
+  });
+  const review = {
+    permitId: permit.id, at: wib('2026-11-29T10:00'), progressPercentage: 32,
+    documentReference: 'Signed shift log', historicalEvidence: 'Closed session matches register', remarks: 'Reviewed the closed shift',
+  };
+  await assert.rejects(verifyLegacyPermit(prisma, { ...review, actor: users.PTWC2 }), { status: 403 });
+  const result = await verifyLegacyPermit(prisma, { ...review, actor: users.PTWC });
+  assert.equal(result.cleared, true);
+  assert.equal(result.permit.currentOperationalSessionId, null);
+  assert.equal(result.permit.shiftOperationalStatus, 'TEMPORARILY_CLOSED');
+  assert.equal(result.permit.progressPercentage, 32);
+  assert.equal(await prisma.operationalSession.count({ where: { shift: { permitId: permit.id } } }), 1);
+  const audit = await prisma.permitStatusHistory.findFirst({ where: { permitId: permit.id, action: 'LEGACY_VERIFICATION_CLEARED' } });
+  assert.equal(JSON.parse(audit.details).verifiedSessionId, opened.currentOperationalSessionId);
+});

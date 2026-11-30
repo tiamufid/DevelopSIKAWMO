@@ -15,7 +15,7 @@ export async function POST(request, { params }) {
     if (!permitId) return badRequest('ID permit tidak valid.');
     const body = await request.json();
     if (body.confirmCompletion !== true) return badRequest('Konfirmasi penutupan permanen wajib diberikan.');
-    const result = await confirmPermitCompletion(prisma, { permitId, actor: auth.user });
+    const result = await confirmPermitCompletion(prisma, { permitId, actor: auth.user, requireOpenShift: true });
     if (result.error === 'NOT_FOUND') return notFound('Permit tidak ditemukan.');
     if (result.error === 'PERMIT_ACCESS_DENIED') {
       return Response.json({ success: false, message: 'Anda tidak diizinkan menutup permit ini.' }, { status: 403 });

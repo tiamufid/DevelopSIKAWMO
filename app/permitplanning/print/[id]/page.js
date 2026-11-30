@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import withAuth from '../../../components/withAuth';
 import { apiFetch } from '@/lib/clientApi';
 import { hasPrintablePermitApproval } from '@/lib/permitLifecycle';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, WORK_SHIFT_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from '@/lib/permitDisplay';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, workProgressLabel, WORK_SHIFT_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from '@/lib/permitDisplay';
 import {
   CRITICAL_ACTIVITIES,
   GAS_TYPES,
@@ -470,7 +470,7 @@ function PermitPrint({ user }) {
               </tr>
               <tr>
                 <td style={cell}>Work Shift: <b>{permit.workShift ? WORK_SHIFT_LABELS[permit.workShift] : 'Tidak tersedia'}</b></td>
-                <td style={cell}>Progress: <b>{formatCumulativeProgress(permit.progressPercentage)} — {displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</b></td>
+                <td style={cell}>Progress: <b>{formatCumulativeProgress(permit.progressPercentage)} — {workProgressLabel(permit)}</b></td>
               </tr>
             </tbody></table>
             <p style={{ fontSize: 7, margin: '3px 0' }}>Status operasional bukan konfirmasi keselamatan, isolasi, atau bukti bahwa pekerjaan sedang berjalan.</p>

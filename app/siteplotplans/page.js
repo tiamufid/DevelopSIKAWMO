@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/clientApi";
 import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
-  PROGRESS_LABELS,
+  workProgressLabel,
   displayLabel, formatCumulativeProgress, averageCumulativeProgress,
   formatWibDateTime,
 } from "@/lib/permitDisplay";
@@ -813,7 +813,7 @@ function SitePlotPlans() {
                     Work Progress
                   </label>
                   <div className="mt-1 font-medium">
-                    {formatCumulativeProgress(selectedPoint.progressPercentage)} · {displayLabel(PROGRESS_LABELS, selectedPoint.workProgressStatus)}
+                    {formatCumulativeProgress(selectedPoint.progressPercentage)} · {workProgressLabel(selectedPoint)}
                   </div>
                 </div>
                 <div>

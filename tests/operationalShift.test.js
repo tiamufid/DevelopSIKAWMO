@@ -10,9 +10,16 @@ import {
   shiftDateValue,
 } from '../lib/operationalShift.js';
 import { assertPermitWorkShift, resolvePermitWorkShift } from '../lib/permitWorkShift.js';
-import { durationText, workScheduleWibDate, workScheduleWibInput } from '../lib/ptwForm.js';
+import { durationText, requiredPtwDocumentKeys, workScheduleWibDate, workScheduleWibInput } from '../lib/ptwForm.js';
 
 const wib = (value) => new Date(`${value}:00+07:00`);
+
+test('Breaking Containment requires SWC and work procedures while ICC remains conditional', () => {
+  assert.deepEqual([...requiredPtwDocumentKeys('COLD_WORK_BREAKING')], ['ra', 'jsa', 'workProcedure', 'swc']);
+  assert.equal(requiredPtwDocumentKeys('HOT_WORK_FLAME').has('icc'), true);
+  assert.equal(requiredPtwDocumentKeys('HOT_WORK_SPARK', ['live_electrical']).has('icc'), true);
+  assert.equal(requiredPtwDocumentKeys('COLD_WORK').has('icc'), false);
+});
 
 test('manual WIB schedule preserves exact times across midnight and calculates duration', () => {
   const start = workScheduleWibDate('2026-11-29T21:15');

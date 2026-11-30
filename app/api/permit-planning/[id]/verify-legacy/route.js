@@ -6,16 +6,16 @@ export async function POST(request, { params }) {
   try {
     const csrfError = validateCsrf(request);
     if (csrfError) return csrfError;
-    const auth = await requireApiUser(request, ['ADMIN']);
+    const auth = await requireApiUser(request, ['ADMIN', 'PTWC']);
     if (auth.response) return auth.response;
     const permitId = parseId((await params).id);
     if (!permitId) return badRequest('ID permit tidak valid.');
     const { workShift, remarks, recordsReviewed, documentReference, neverOpened,
-      approvedValidityStart, approvedValidityEnd, progressPercentage } = await request.json();
+      approvedValidityStart, approvedValidityEnd, progressPercentage, historicalEvidence } = await request.json();
     if (recordsReviewed !== true) return badRequest('Konfirmasi pemeriksaan dokumen wajib diisi.');
     const data = await verifyLegacyPermit(prisma, {
       permitId, actor: auth.user, workShift, remarks, documentReference, neverOpened,
-      approvedValidityStart, approvedValidityEnd, progressPercentage,
+      approvedValidityStart, approvedValidityEnd, progressPercentage, historicalEvidence,
     });
     return Response.json({
       success: true,

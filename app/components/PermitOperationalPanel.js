@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
 import { apiFetch } from '@/lib/clientApi';
-import { isValidApprovedValidity, isWithinApprovedValidity } from '@/lib/permitLifecycle';
+import { isWithinApprovedValidity, needsOperationalVerification } from '@/lib/permitLifecycle';
 import { isSameOperationalShift, isShiftEnabled, resolveOperationalShift } from '@/lib/operationalShift';
 import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
-  PROGRESS_LABELS,
+  workProgressLabel,
   WORK_SHIFT_LABELS,
   displayLabel, formatCumulativeProgress,
   formatWibDate,
@@ -47,12 +47,12 @@ const TERMINAL = ['CLOSED', 'EXPIRED', 'CANCELLED'];
 export function getPermitOperationalActions(permit, user, configuration, at = new Date()) {
   if (TERMINAL.includes(permit.lifecycleStatus)) return [HISTORY];
   if (!['APPROVED', 'ACTIVE'].includes(permit.lifecycleStatus)) return [];
-  if (permit.lifecycleVerificationRequired || !permit.workShift || permit.progressPercentage == null || !isValidApprovedValidity(permit)) {
-    return user?.role === 'ADMIN' ? [{ mode: 'verify', label: 'Administrative Verification' }] : [];
+  const isOwner = user?.role === 'PTWC' && (permit.userId === user.id || permit.ptwcAssignedBy === user.id);
+  if (needsOperationalVerification(permit)) {
+    return user?.role === 'ADMIN' || isOwner ? [{ mode: 'verify', label: 'Administrative Verification' }] : [];
   }
   const status = permit.shiftOperationalStatus;
   const actions = status === 'TEMPORARILY_CLOSED' ? [HISTORY] : [];
-  const isOwner = user?.role === 'PTWC' && (permit.userId === user.id || permit.ptwcAssignedBy === user.id);
   if (!isOwner || permit.lifecycleStatus !== 'ACTIVE' || !isWithinApprovedValidity(permit, at)) return actions;
   if (status === 'OPEN' && permit.currentOperationalSessionId && at < new Date(permit.currentOperationalShift?.scheduledEnd)) {
     if (permit.progressPercentage === 100 && permit.workProgressStatus === 'COMPLETED') {
@@ -87,6 +87,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
   const [approvedStart, setApprovedStart] = useState('');
   const [approvedEnd, setApprovedEnd] = useState('');
   const [verifiedProgress, setVerifiedProgress] = useState('');
+  const [historicalEvidence, setHistoricalEvidence] = useState('');
   const [showCompletion, setShowCompletion] = useState(false);
   const [showClose, setShowClose] = useState(false);
   const [showCorrection, setShowCorrection] = useState(false);
@@ -205,6 +206,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
       approvedValidityStart: approvedStart ? `${approvedStart}+07:00` : null,
       approvedValidityEnd: approvedEnd ? `${approvedEnd}+07:00` : null,
       progressPercentage: verifiedProgress === '' ? null : Number(verifiedProgress),
+      historicalEvidence,
     },
   });
   const handleCorrection = async () => {
@@ -238,7 +240,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Operational</p>
-          <div className="mt-1"><Badge value={permit.lifecycleVerificationRequired && !TERMINAL.includes(permit.lifecycleStatus) ? null : permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} /></div>
+          <div className="mt-1"><Badge value={needsOperationalVerification(permit) ? null : permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} /></div>
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Work Shift</p>
@@ -247,11 +249,11 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Previous Cumulative Progress</p>
           <p className="mt-1 text-lg font-bold text-primary">{formatCumulativeProgress(permit.progressPercentage)}</p>
-          <p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p>
+          <p className="text-xs text-gray-500">{workProgressLabel(permit)}</p>
         </div>
       </div>
 
-      {permit.lifecycleVerificationRequired && (
+      {needsOperationalVerification(permit) && (
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
           Verifikasi administratif diperlukan: {permit.lifecycleVerificationReason || 'data lifecycle lama belum lengkap'}.
         </p>
@@ -304,6 +306,10 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
           <label className="block">
             Catatan verifikasi
             <textarea rows={3} value={remarks} onChange={(event) => setRemarks(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+          </label>
+          <label className="block">
+            Bukti operasi sebelumnya (jika tersedia)
+            <textarea rows={2} value={historicalEvidence} onChange={(event) => setHistoricalEvidence(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
           </label>
           <button type="button" onClick={handleVerification} disabled={!recordsReviewed || !documentReference.trim() || !remarks.trim() || Boolean(busyAction)} className="rounded-md bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50">
             Simpan Verifikasi

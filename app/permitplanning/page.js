@@ -9,9 +9,9 @@ import PermitOperationalPanel, { getPermitOperationalActions } from '../componen
 import LoadingSpinner from '../components/LoadingSpinner';
 import withAuth from '../components/withAuth';
 import { apiFetch } from '@/lib/clientApi';
-import { hasPrintablePermitApproval } from '@/lib/permitLifecycle';
+import { hasPrintablePermitApproval, needsOperationalVerification } from '@/lib/permitLifecycle';
 import { durationText } from '@/lib/ptwForm';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from '@/lib/permitDisplay';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, workProgressLabel, formatWibDateTime } from '@/lib/permitDisplay';
 
 function PermitPlanning({ user }) {
   const [permits, setPermits] = useState([]);
@@ -267,11 +267,10 @@ function PermitPlanning({ user }) {
   };
 
   const getWorkProgressBadge = (workProgress) => {
-    if (!workProgress) return null;
     const styles = {
       'New Permit': 'bg-blue-100 text-blue-800 border-blue-200',
       'In Progress': 'bg-amber-100 text-amber-800 border-amber-200',
-      'Suspend': 'bg-red-100 text-red-800 border-red-200',
+      'Incomplete': 'bg-red-100 text-red-800 border-red-200',
       'Completed': 'bg-emerald-100 text-emerald-800 border-emerald-200',
     };
     return (
@@ -524,18 +523,16 @@ function PermitPlanning({ user }) {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex flex-col items-start gap-1">
                           {getStatusBadge(permit.status)}
-                          {permit.workProgress && (
-                            <div className="flex items-center gap-1 text-xs text-gray-500">
-                              <span>Progress:</span>
-                              {getWorkProgressBadge(permit.workProgress)}
-                            </div>
-                          )}
+                          <div className="flex items-center gap-1 text-xs text-gray-500">
+                            <span>Progress:</span>
+                            {getWorkProgressBadge(workProgressLabel(permit))}
+                          </div>
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="space-y-1 text-xs">
                           <p><span className="text-gray-500">Lifecycle:</span> <strong>{displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}</strong></p>
-                          <p><span className="text-gray-500">Operational:</span> <strong>{permit.lifecycleStatus === 'ACTIVE' && permit.lifecycleVerificationRequired ? 'Verification Required' : displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</strong></p>
+                          <p><span className="text-gray-500">Operational:</span> <strong>{needsOperationalVerification(permit) ? 'Verification Required' : displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</strong></p>
                           <p><span className="text-gray-500">Shift:</span> {permit.workShift || '—'}</p>
                           <p><span className="text-gray-500">Cumulative:</span> <strong>{formatCumulativeProgress(permit.progressPercentage)}</strong></p>
                         </div>
