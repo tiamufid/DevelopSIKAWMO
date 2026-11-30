@@ -8,7 +8,7 @@ import {
   OPERATIONAL_LABELS,
   PROGRESS_LABELS,
   WORK_SHIFT_LABELS,
-  displayLabel,
+  displayLabel, formatCumulativeProgress,
   formatWibDate,
   formatWibDateTime,
   getWibClock,
@@ -237,7 +237,7 @@ export default function OperationalMonitoringOverview({ data, user, onRefresh, o
         </div>
         <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <h2 className="font-semibold text-quaternary">Analytics</h2>
-          <p className="mt-1 text-xs text-gray-500">Rata-rata progress Active: <strong>{monitoring.analytics.averageActiveProgress}%</strong></p>
+          <p className="mt-1 text-xs text-gray-500">Rata-rata progress Active: <strong>{formatCumulativeProgress(monitoring.analytics.averageActiveProgress)}</strong></p>
           <div className="mt-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Work Type</p>
             {Object.entries(monitoring.analytics.workTypes).map(([type, count]) => (
@@ -294,7 +294,7 @@ export default function OperationalMonitoringOverview({ data, user, onRefresh, o
                   <td className="px-4 py-3"><StatusBadge value={permit.lifecycleStatus} labels={LIFECYCLE_LABELS} /></td>
                   <td className="px-4 py-3"><StatusBadge value={requiresOperationalVerification(permit) ? 'VERIFICATION' : permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} />{requiresOperationalVerification(permit) && <p className="mt-1 max-w-xs text-[11px] text-red-700">{permit.lifecycleVerificationReason || 'Status operasional perlu diverifikasi.'}</p>}</td>
                   <td className="px-4 py-3 text-xs">{permit.workShift || '—'}</td>
-                  <td className="px-4 py-3"><p className="font-semibold">{permit.progressPercentage ?? 0}%</p><p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p></td>
+                  <td className="px-4 py-3"><p className="font-semibold">{formatCumulativeProgress(permit.progressPercentage)}</p><p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p></td>
                   <td className="px-4 py-3 text-xs"><p>{formatWibDate(permit.approvedValidityStart)}</p><p className="text-gray-500">s/d {formatWibDate(permit.approvedValidityEnd)}</p></td>
                   <td className="px-4 py-3"><button type="button" onClick={() => onSelectPermit(permit)} className="font-semibold text-primary hover:underline">Detail</button></td>
                 </tr>

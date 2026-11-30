@@ -9,7 +9,7 @@ import NotificationToast from "../components/NotificationToast";
 import LoadingSpinner from "../components/LoadingSpinner";
 import OperationalMonitoringOverview from "../components/OperationalMonitoringOverview";
 import { apiFetch } from "@/lib/clientApi";
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatWibDateTime } from "@/lib/permitDisplay";
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from "@/lib/permitDisplay";
 
 function Dashboard({ user }) {
   const [dashboardData, setDashboardData] = useState(null);
@@ -170,7 +170,7 @@ function Dashboard({ user }) {
                         <span className="rounded-full bg-blue-50 px-2 py-1 font-medium text-blue-700">{displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}</span>
                         <span className="rounded-full bg-tertiary px-2 py-1 font-medium text-quaternary">{permit.lifecycleStatus === 'ACTIVE' && permit.lifecycleVerificationRequired ? 'Verification Required' : displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</span>
                         {permit.workShift && <span className="rounded-full bg-gray-100 px-2 py-1 font-medium text-gray-700">{permit.workShift}</span>}
-                        <span className="rounded-full bg-green-50 px-2 py-1 font-medium text-green-700">{permit.progressPercentage ?? 0}%</span>
+                        <span className="rounded-full bg-green-50 px-2 py-1 font-medium text-green-700">{formatCumulativeProgress(permit.progressPercentage)}</span>
                       </div>
                       {permit.status === 'DRAFT' && (
                         <div className="mt-3 border-t border-gray-200 pt-2" onClick={(event) => event.stopPropagation()}>

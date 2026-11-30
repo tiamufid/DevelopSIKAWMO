@@ -54,9 +54,12 @@ export default function OperationalConfigurationPanel({ user, showNotification }
     <details className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <summary className="cursor-pointer font-semibold text-quaternary">Konfigurasi Shift &amp; Reminder (Admin)</summary>
       <p className="mt-2 text-sm text-gray-600">
-        Day/Night Shift nonaktif secara default. Aktifkan hanya setelah kebijakan perusahaan dikonfirmasi. Lead reminder dipakai untuk tenggat progress dan peringatan kedaluwarsa.
+        Day Shift dan Night Shift adalah dua pilihan terpisah. Aktifkan keduanya setelah mencatat referensi persetujuan perusahaan. Kombinasi Day &amp; Night Shift tetap nonaktif.
       </p>
       <form onSubmit={save} className="mt-4 grid gap-4 md:grid-cols-2">
+        <button type="button" onClick={() => setConfiguration((current) => ({ ...current, dayShiftEnabled: true, nightShiftEnabled: true }))} className="justify-self-start text-sm font-semibold text-primary hover:underline md:col-span-2">
+          Pilih kedua shift individual
+        </button>
         <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
           <input
             type="checkbox"

@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
 import { permitScopeWhere, requireApiUser } from '@/lib/apiSecurity';
 import { runPermitScheduler } from '@/lib/operationalShiftService';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, displayLabel } from '@/lib/permitDisplay';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, displayLabel, formatCumulativeProgress, } from '@/lib/permitDisplay';
 
 const WORK_TYPE_NAMES = {
   COLD_WORK: 'General Work (CW)',
@@ -361,7 +361,7 @@ function buildSheet(ws, date, permits, exportDate = new Date()) {
       10: '',  // NEW PTW? — blank for manual
       11: '',  // RE-ISSUED PTW?
       12: '',  // RE-ISSUED EXTENSION
-      13: `${permit.workProgress || displayLabel(PROGRESS_LABELS, permit.workProgressStatus)} (${permit.progressPercentage ?? 0}%)${permit.workShift ? ` · ${permit.workShift}` : ''}`,
+      13: `${permit.workProgress || displayLabel(PROGRESS_LABELS, permit.workProgressStatus)} (${formatCumulativeProgress(permit.progressPercentage)})${permit.workShift ? ` · ${permit.workShift}` : ''}`,
       14: docs.dispensasi?.checked ? 'Y' : '',
       // cols 15-22: time slots (filled below)
       23: '',

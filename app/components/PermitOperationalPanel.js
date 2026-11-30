@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
 import { apiFetch } from '@/lib/clientApi';
-import { isWithinApprovedValidity } from '@/lib/permitLifecycle';
+import { isValidApprovedValidity, isWithinApprovedValidity } from '@/lib/permitLifecycle';
 import { isSameOperationalShift, isShiftEnabled, resolveOperationalShift } from '@/lib/operationalShift';
 import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
   PROGRESS_LABELS,
   WORK_SHIFT_LABELS,
-  displayLabel,
+  displayLabel, formatCumulativeProgress,
   formatWibDate,
   formatWibDateTime,
 } from '@/lib/permitDisplay';
@@ -47,7 +47,7 @@ const TERMINAL = ['CLOSED', 'EXPIRED', 'CANCELLED'];
 export function getPermitOperationalActions(permit, user, configuration, at = new Date()) {
   if (TERMINAL.includes(permit.lifecycleStatus)) return [HISTORY];
   if (!['APPROVED', 'ACTIVE'].includes(permit.lifecycleStatus)) return [];
-  if (permit.lifecycleVerificationRequired || !permit.workShift) {
+  if (permit.lifecycleVerificationRequired || !permit.workShift || permit.progressPercentage == null || !isValidApprovedValidity(permit)) {
     return user?.role === 'ADMIN' ? [{ mode: 'verify', label: 'Administrative Verification' }] : [];
   }
   const status = permit.shiftOperationalStatus;
@@ -82,6 +82,11 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
   const [progressRemarks, setProgressRemarks] = useState('');
   const [verificationShift, setVerificationShift] = useState(permit.workShift || '');
   const [recordsReviewed, setRecordsReviewed] = useState(false);
+  const [documentReference, setDocumentReference] = useState('');
+  const [neverOpened, setNeverOpened] = useState(false);
+  const [approvedStart, setApprovedStart] = useState('');
+  const [approvedEnd, setApprovedEnd] = useState('');
+  const [verifiedProgress, setVerifiedProgress] = useState('');
   const [showCompletion, setShowCompletion] = useState(false);
   const [showCorrection, setShowCorrection] = useState(false);
   const [correctionOfId, setCorrectionOfId] = useState('');
@@ -143,7 +148,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Aksi operasional gagal.');
       const updated = result.data?.permit || result.data;
-      if (result.data?.cleared !== false) handleUpdated(updated);
+      handleUpdated(updated);
       if (result.data?.blockers?.length) setError(result.data.blockers.join(", "));
       showNotification(result.message || 'Aksi operasional berhasil.', 'success');
       return result;
@@ -186,7 +191,16 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
     if (result) setShowCompletion(false);
   };
   const handleVerification = () => performAction('verify', 'verify-legacy', {
-    body: { workShift: verificationShift || null, remarks, recordsReviewed },
+    body: {
+      workShift: verificationShift || null,
+      remarks,
+      recordsReviewed,
+      documentReference,
+      neverOpened,
+      approvedValidityStart: approvedStart ? `${approvedStart}+07:00` : null,
+      approvedValidityEnd: approvedEnd ? `${approvedEnd}+07:00` : null,
+      progressPercentage: verifiedProgress === '' ? null : Number(verifiedProgress),
+    },
   });
   const handleCorrection = async () => {
     const result = await performAction('correction', 'progress-correction', {
@@ -227,7 +241,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Previous Cumulative Progress</p>
-          <p className="mt-1 text-lg font-bold text-primary">{permit.progressPercentage == null ? 'Unrecorded' : `${permit.progressPercentage}%`}</p>
+          <p className="mt-1 text-lg font-bold text-primary">{formatCumulativeProgress(permit.progressPercentage)}</p>
           <p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p>
         </div>
       </div>
@@ -242,7 +256,20 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
 
       {allows('verify') && (
         <div className="space-y-3 rounded-md border border-gray-200 bg-white p-4 text-sm">
-          <p>Masa berlaku disetujui: {formatWibDateTime(permit.approvedValidityStart)} sampai {formatWibDateTime(permit.approvedValidityEnd)}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              Awal masa berlaku yang disetujui (WIB)
+              {permit.approvedValidityStart ? <strong className="block">{formatWibDateTime(permit.approvedValidityStart)}</strong> : (
+                <input type="datetime-local" value={approvedStart} onChange={(event) => setApprovedStart(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+              )}
+            </label>
+            <label className="block">
+              Akhir masa berlaku yang disetujui (WIB)
+              {permit.approvedValidityEnd ? <strong className="block">{formatWibDateTime(permit.approvedValidityEnd)}</strong> : (
+                <input type="datetime-local" value={approvedEnd} onChange={(event) => setApprovedEnd(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+              )}
+            </label>
+          </div>
           <label className="block">
             Assigned Work Shift
             <select value={verificationShift} disabled={Boolean(permit.workShift)} onChange={(event) => setVerificationShift(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2">
@@ -251,15 +278,29 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
               <option value="NIGHT" disabled={!configuration?.nightShiftEnabled}>Night</option>
             </select>
           </label>
+          {permit.progressPercentage == null && (
+            <label className="block">
+              Progres kumulatif yang tercatat (%)
+              <input type="number" min={0} max={100} step={1} value={verifiedProgress} placeholder="Not Verified" onChange={(event) => setVerifiedProgress(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+            </label>
+          )}
+          <label className="block">
+            Referensi dokumen sumber
+            <input value={documentReference} onChange={(event) => setDocumentReference(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+          </label>
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={recordsReviewed} onChange={(event) => setRecordsReviewed(event.target.checked)} />
             Saya telah memeriksa dokumen persetujuan, masa berlaku, penetapan shift, dan riwayat operasi.
           </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={neverOpened} onChange={(event) => setNeverOpened(event.target.checked)} />
+            Dokumen memastikan permit belum pernah dibuka.
+          </label>
           <label className="block">
-            Catatan verifikasi dan referensi dokumen
+            Catatan verifikasi
             <textarea rows={3} value={remarks} onChange={(event) => setRemarks(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
           </label>
-          <button type="button" onClick={handleVerification} disabled={!recordsReviewed || !remarks.trim() || Boolean(busyAction)} className="rounded-md bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50">
+          <button type="button" onClick={handleVerification} disabled={!recordsReviewed || !documentReference.trim() || !remarks.trim() || Boolean(busyAction)} className="rounded-md bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50">
             Simpan Verifikasi
           </button>
         </div>

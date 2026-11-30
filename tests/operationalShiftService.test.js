@@ -14,6 +14,7 @@ import {
   runOperationalScheduler,
   runPermitScheduler,
   setOperationalConfiguration,
+  verifyLegacyPermit,
 } from '../lib/operationalShiftService.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -309,4 +310,39 @@ test('missed compliance remains recorded and closed shifts reject standard updat
   }), { status: 409 });
   assert.equal(await prisma.progressUpdate.count({ where: { permitId: permit.id } }), 0);
   assert.equal(await prisma.notification.count({ where: { permitId: permit.id, type: 'MISSING_PROGRESS_UPDATE' } }), 1);
+});
+
+test('verified legacy progress preserves evidence without inventing a historic session or completion', async () => {
+  const approvedStart = wib('2026-11-29T05:00');
+  const permit = await makeActive({
+    workShift: null,
+    progressPercentage: null,
+    lifecycleVerificationRequired: true,
+    workProgress: 'In Progress',
+    workProgressStatus: 'IN_PROGRESS',
+    aaApprovedBy: users.AA.id,
+    aaApprovedAt: approvedStart,
+    scApprovedBy: users.SC.id,
+    scApprovedAt: approvedStart,
+  });
+  const review = {
+    permitId: permit.id, actor: users.ADMIN, at: wib('2026-11-29T07:00'),
+    workShift: 'DAY', progressPercentage: 55,
+    documentReference: 'Signed shift log 19', remarks: 'Verified documented progress',
+  };
+  const result = await verifyLegacyPermit(prisma, review);
+  assert.equal(result.cleared, false);
+  assert.deepEqual(result.blockers, ['HISTORICAL_OPERATIONS_REQUIRE_REVIEW']);
+  assert.equal(result.permit.progressPercentage, 55);
+  assert.equal(result.permit.lifecycleStatus, 'ACTIVE');
+  assert.equal(result.permit.currentOperationalSessionId, null);
+  assert.equal(result.permit.completionConfirmedAt, null);
+  await assert.rejects(verifyLegacyPermit(prisma, { ...review, progressPercentage: 100 }), { status: 409 });
+  await assert.rejects(verifyLegacyPermit(prisma, { ...review, approvedValidityEnd: '2026-11-31T06:00:00+07:00' }), { status: 400 });
+  await assert.rejects(verifyLegacyPermit(prisma, { ...review, approvedValidityEnd: '2026-12-03T06:00:00+07:00' }), { status: 409 });
+  const audit = await prisma.permitStatusHistory.findFirst({ where: { permitId: permit.id, action: 'LEGACY_VERIFICATION_REVIEWED' } });
+  assert.equal(audit.actorId, users.ADMIN.id);
+  assert.equal(audit.previousProgress, null);
+  assert.equal(audit.newProgress, 55);
+  assert.equal(JSON.parse(audit.details).documentReference, review.documentReference);
 });

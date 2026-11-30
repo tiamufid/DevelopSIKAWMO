@@ -10,9 +10,13 @@ export async function POST(request, { params }) {
     if (auth.response) return auth.response;
     const permitId = parseId((await params).id);
     if (!permitId) return badRequest('ID permit tidak valid.');
-    const { workShift, remarks, recordsReviewed } = await request.json();
+    const { workShift, remarks, recordsReviewed, documentReference, neverOpened,
+      approvedValidityStart, approvedValidityEnd, progressPercentage } = await request.json();
     if (recordsReviewed !== true) return badRequest('Konfirmasi pemeriksaan dokumen wajib diisi.');
-    const data = await verifyLegacyPermit(prisma, { permitId, actor: auth.user, workShift, remarks });
+    const data = await verifyLegacyPermit(prisma, {
+      permitId, actor: auth.user, workShift, remarks, documentReference, neverOpened,
+      approvedValidityStart, approvedValidityEnd, progressPercentage,
+    });
     return Response.json({
       success: true,
       message: data.cleared ? 'Verifikasi administratif selesai.' : 'Hasil pemeriksaan tersimpan. Permit masih memerlukan verifikasi.',

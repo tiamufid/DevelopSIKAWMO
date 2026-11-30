@@ -9,7 +9,7 @@ import PermitOperationalPanel, { getPermitOperationalActions } from '../componen
 import LoadingSpinner from '../components/LoadingSpinner';
 import withAuth from '../components/withAuth';
 import { apiFetch } from '@/lib/clientApi';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel } from '@/lib/permitDisplay';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, } from '@/lib/permitDisplay';
 
 function PermitPlanning({ user }) {
   const [permits, setPermits] = useState([]);
@@ -535,7 +535,7 @@ function PermitPlanning({ user }) {
                           <p><span className="text-gray-500">Lifecycle:</span> <strong>{displayLabel(LIFECYCLE_LABELS, permit.lifecycleStatus)}</strong></p>
                           <p><span className="text-gray-500">Operational:</span> <strong>{permit.lifecycleStatus === 'ACTIVE' && permit.lifecycleVerificationRequired ? 'Verification Required' : displayLabel(OPERATIONAL_LABELS, permit.shiftOperationalStatus)}</strong></p>
                           <p><span className="text-gray-500">Shift:</span> {permit.workShift || '—'}</p>
-                          <p><span className="text-gray-500">Cumulative:</span> <strong>{permit.progressPercentage == null ? 'Unrecorded' : `${permit.progressPercentage}%`}</strong></p>
+                          <p><span className="text-gray-500">Cumulative:</span> <strong>{formatCumulativeProgress(permit.progressPercentage)}</strong></p>
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">

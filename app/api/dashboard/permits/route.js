@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { averageCumulativeProgress } from '@/lib/permitDisplay';
 import { badRequest, permitScopeWhere, requireApiUser } from '@/lib/apiSecurity';
 import { runPermitScheduler } from '@/lib/operationalShiftService';
 
@@ -79,9 +80,7 @@ function buildMonitoring(permits, complianceRecords, at) {
       areas: countBy(permits, (permit) => permit.areaName || 'UNKNOWN'),
       activeAreas: countBy(active, (permit) => permit.areaName || 'UNKNOWN'),
       compliance,
-      averageActiveProgress: active.length
-        ? Math.round(active.reduce((sum, permit) => sum + Number(permit.progressPercentage || 0), 0) / active.length)
-        : 0,
+      averageActiveProgress: averageCumulativeProgress(active),
     },
     alerts,
   };

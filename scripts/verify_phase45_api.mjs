@@ -201,6 +201,13 @@ try {
   verify('admin enables shifts with policy reference', response.status, 200);
   verify('day shift enabled', response.json.data.dayShiftEnabled, true);
   verify('night shift enabled', response.json.data.nightShiftEnabled, true);
+  verify('combined shift remains disabled with both individual shifts enabled', response.json.data.combinedShiftEnabled, false);
+  verify('configuration records authenticated Admin', response.json.data.updatedBy, sessions.ADMIN.user.id);
+  response = await api('/api/operational-config', {
+    session: sessions.ADMIN.cookie, method: 'PATCH',
+    body: { dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 120, policyReference: 'Test policy', combinedShiftEnabled: true },
+  });
+  verify('configuration rejects enabling the combined shift', response.status, 400);
 
   const now = new Date();
   const currentShift = resolveOperationalShift(now);
@@ -560,6 +567,7 @@ try {
     data: {
       permitNumber: `PH45-LEGACY-${suffix}`, userId: sessions.PTWC.user.id,
       workDescription: 'Legacy verification fixture', workLocation: 'ORF', workType: 'COLD_WORK',
+      areaName: 'ORF', zone: 'PRC', coordinates: '10,20',
       startDate, endDate, status: 'ACTIVE', lifecycleStatus: 'ACTIVE',
       lifecycleVerificationRequired: true, lifecycleVerificationReason: 'MISSING_WORK_SHIFT',
       aaApprovedBy: sessions.AA.user.id, aaApprovedAt: startDate,
@@ -570,7 +578,10 @@ try {
   await prisma.$disconnect();
   prisma = null;
   const verificationPath = `/api/permit-planning/${legacy.id}/verify-legacy`;
-  const review = { workShift: currentShift.shiftType, recordsReviewed: true, remarks: 'Reviewed approved shift and signed PTW file' };
+  const review = {
+    workShift: currentShift.shiftType, recordsReviewed: true,
+    documentReference: 'Test signed PTW record', remarks: 'Reviewed approved shift and signed PTW file',
+  };
   response = await api(verificationPath, { session: sessions.PTWC.cookie, method: 'POST', body: review });
   verify('PTWC cannot verify a legacy permit', response.status, 403);
   response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: { ...review, remarks: '' } });
@@ -578,28 +589,37 @@ try {
   response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: review });
   verify('legacy review can be recorded with unresolved validity', response.status, 200);
   verify('missing approved validity blocks verification', response.json.data.cleared, false);
-  verify('blocked review leaves the shift unassigned', response.json.data.permit.workShift, null);
-  prisma = new PrismaClient();
-  await prisma.permitPlanning.update({
-    where: { id: legacy.id },
-    data: { approvedValidityStart: startDate, approvedValidityEnd: endDate },
-  });
-  await prisma.$disconnect();
-  prisma = null;
+  verify('partial review saves the documented shift', response.json.data.permit.workShift, currentShift.shiftType);
+  verify('partial review leaves unknown progress as null', response.json.data.permit.progressPercentage, null);
+  response = await api('/api/dashboard/permits', { session: sessions.PTWC.cookie });
+  verify('Dashboard counts incomplete verification', response.json.data.monitoring.operational.verificationRequired, 1);
+  verify('Dashboard excludes unknown progress from the average', response.json.data.monitoring.analytics.averageActiveProgress, null);
+  response = await api('/api/site-plot-visualization', { session: sessions.PTWC.cookie });
+  verify('Site Plot preserves unknown cumulative progress', response.json.data.allPoints.find((point) => point.id === legacy.id).progressPercentage, null);
   response = await api(`/api/permit-planning/${legacy.id}/open`, {
     session: sessions.PTWC.cookie, method: 'POST', body: { formalPtwRequirementsConfirmed: true },
   });
   verify('verification-required permit cannot be opened', response.status, 409);
-  response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: review });
+  response = await api(verificationPath, {
+    session: sessions.ADMIN.cookie, method: 'POST',
+    body: { ...review, approvedValidityStart: startDate.toISOString(), approvedValidityEnd: endDate.toISOString(), progressPercentage: 0, neverOpened: true },
+  });
   verify('Admin can verify documented assignment with valid approvals', response.status, 200);
   verify('verified legacy permit awaits explicit opening', response.json.data.permit.shiftOperationalStatus, 'AWAITING_OPENING');
-  verify('verification preserves unrecorded cumulative progress', response.json.data.permit.progressPercentage, null);
+  verify('verification restores documented zero progress', response.json.data.permit.progressPercentage, 0);
+  verify('verification restores documented approved start', response.json.data.permit.approvedValidityStart, startDate.toISOString());
+  verify('verification restores documented approved end', response.json.data.permit.approvedValidityEnd, endDate.toISOString());
   response = await api(`/api/permit-planning/${legacy.id}/operational-history`, { session: sessions.ADMIN.cookie });
   verify('verification creates no historical shifts', response.json.data.shifts.length, 0);
   verify('verification creates no historical progress', response.json.data.progressUpdates.length, 0);
   verifyTrue('verification audit preserves remarks and authenticated Admin', response.json.data.statusHistory.some(
-    (entry) => entry.action === 'LEGACY_VERIFICATION_CLEARED' && entry.reason === review.remarks && entry.actorId === sessions.ADMIN.user.id,
+    (entry) => entry.action === 'LEGACY_VERIFICATION_CLEARED' && entry.reason === review.remarks && entry.actorId === sessions.ADMIN.user.id
+      && entry.previousProgress === null && entry.newProgress === 0 && JSON.parse(entry.details).documentReference === review.documentReference,
   ));
+  response = await api('/api/dashboard/permits', { session: sessions.PTWC.cookie });
+  verify('Dashboard counts the verified permit as awaiting opening', response.json.data.monitoring.operational.awaitingOpening, 1);
+  response = await api('/api/site-plot-visualization', { session: sessions.PTWC.cookie });
+  verify('Site Plot shows verified permit awaiting explicit opening', response.json.data.allPoints.find((point) => point.id === legacy.id).shiftOperationalStatus, 'AWAITING_OPENING');
 
   const firstScheduler = await api('/api/permit-lifecycle/run', { requestOrigin: null, headers: { Authorization: `Bearer ${cronSecret}` } });
   const secondScheduler = await api('/api/permit-lifecycle/run', { requestOrigin: null, headers: { Authorization: `Bearer ${cronSecret}` } });

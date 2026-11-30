@@ -8,7 +8,7 @@ import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
   PROGRESS_LABELS,
-  displayLabel,
+  displayLabel, formatCumulativeProgress, averageCumulativeProgress,
   formatWibDateTime,
 } from "@/lib/permitDisplay";
 import {
@@ -150,7 +150,7 @@ function SitePlotPlans() {
               lifecycleVerificationRequired: permit.lifecycleVerificationRequired,
               lifecycleVerificationReason: permit.lifecycleVerificationReason,
               workProgressStatus: permit.workProgressStatus,
-              progressPercentage: permit.progressPercentage ?? 0,
+              progressPercentage: permit.progressPercentage ?? null,
               workShift: permit.workShift,
               permitNumber: permit.permitNumber,
               location: permit.workLocation,
@@ -821,7 +821,7 @@ function SitePlotPlans() {
                     Work Progress
                   </label>
                   <div className="mt-1 font-medium">
-                    {selectedPoint.progressPercentage ?? 0}% · {displayLabel(PROGRESS_LABELS, selectedPoint.workProgressStatus)}
+                    {formatCumulativeProgress(selectedPoint.progressPercentage)} · {displayLabel(PROGRESS_LABELS, selectedPoint.workProgressStatus)}
                   </div>
                 </div>
                 <div>
@@ -1053,9 +1053,7 @@ function SitePlotPlans() {
                     <div className="flex justify-between items-center py-2">
                       <span className="text-sm text-gray-600">Rata-rata Progress</span>
                       <span className="font-semibold text-quaternary">
-                        {filteredPoints.length
-                          ? Math.round(filteredPoints.reduce((sum, point) => sum + Number(point.progressPercentage || 0), 0) / filteredPoints.length)
-                          : 0}%
+                        {formatCumulativeProgress(averageCumulativeProgress(filteredPoints))}
                       </span>
                     </div>
                   </div>
