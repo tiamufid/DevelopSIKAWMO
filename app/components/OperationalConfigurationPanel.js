@@ -54,7 +54,7 @@ export default function OperationalConfigurationPanel({ user, showNotification }
     <details className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <summary className="cursor-pointer font-semibold text-quaternary">Konfigurasi Shift &amp; Reminder (Admin)</summary>
       <p className="mt-2 text-sm text-gray-600">
-        Day Shift dan Night Shift adalah dua pilihan terpisah. Aktifkan keduanya setelah mencatat referensi persetujuan perusahaan. Kombinasi Day &amp; Night Shift tetap nonaktif.
+        Day Shift dan Night Shift adalah dua pilihan terpisah. Kombinasi Day &amp; Night Shift tetap nonaktif. Aktifkan shift sesuai otorisasi perusahaan yang berlaku.
       </p>
       <form onSubmit={save} className="mt-4 grid gap-4 md:grid-cols-2">
         <button type="button" onClick={() => setConfiguration((current) => ({ ...current, dayShiftEnabled: true, nightShiftEnabled: true }))} className="justify-self-start text-sm font-semibold text-primary hover:underline md:col-span-2">
@@ -92,7 +92,7 @@ export default function OperationalConfigurationPanel({ user, showNotification }
           <p className="mt-1 text-xs text-gray-500">0 menonaktifkan reminder sebelum tenggat.</p>
         </div>
         <div>
-          <label htmlFor="policy-reference" className="mb-1 block text-sm font-medium text-gray-700">Referensi persetujuan untuk aktivasi shift</label>
+          <label htmlFor="policy-reference" className="mb-1 block text-sm font-medium text-gray-700">Referensi persetujuan (opsional)</label>
           <input
             id="policy-reference"
             value={configuration.policyReference || ''}

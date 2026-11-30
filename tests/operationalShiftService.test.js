@@ -85,14 +85,16 @@ after(async () => {
   if (db) await db.close();
 });
 
-test('shift policy defaults off and enabling requires a policy reference', async () => {
+test('Admin can enable both shifts without a reference and retains historical references in audit', async () => {
   const initial = await prisma.operationalConfiguration.findUnique({ where: { id: 1 } });
   assert.equal(initial.dayShiftEnabled, false);
   assert.equal(initial.nightShiftEnabled, false);
-  await assert.rejects(
-    setOperationalConfiguration(prisma, { actorId: users.ADMIN.id, dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 60 }),
-    (error) => error instanceof OperationalError && error.status === 400
-  );
+  const enabled = await setOperationalConfiguration(prisma, {
+    actorId: users.ADMIN.id, dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 60,
+  });
+  assert.equal(enabled.dayShiftEnabled, true);
+  assert.equal(enabled.nightShiftEnabled, true);
+  assert.equal(enabled.policyReference, null);
   await setOperationalConfiguration(prisma, {
     actorId: users.ADMIN.id,
     dayShiftEnabled: true,

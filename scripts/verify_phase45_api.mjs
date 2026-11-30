@@ -191,7 +191,8 @@ try {
     method: 'PATCH',
     body: { dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 60, policyReference: '' },
   });
-  verify('enabling shifts requires policy reference', response.status, 400);
+  verify('Admin can enable both individual shifts without a policy reference', response.status, 200);
+  verify('no approval reference is generated', response.json.data.policyReference, null);
 
   response = await api('/api/operational-config', {
     session: sessions.ADMIN.cookie,

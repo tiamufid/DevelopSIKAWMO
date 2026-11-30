@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE "public"."operational_configuration_audit" (
     "id" SERIAL NOT NULL,
     "actor_id" INTEGER NOT NULL,
@@ -16,3 +18,5 @@ BEGIN
         REVOKE ALL ON TABLE "public"."operational_configuration_audit" FROM authenticated;
     END IF;
 END $$;
+
+COMMIT;
