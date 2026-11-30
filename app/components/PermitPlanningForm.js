@@ -141,6 +141,8 @@ import {
   normalizeGasMeasurement,
   normalizeOtherDocumentEntries,
   durationText,
+  workScheduleWibInput,
+  workScheduleWibDate,
 } from "@/lib/ptwForm";
 
 const PERMIT_DRAFT_VERSION = 1;
@@ -467,8 +469,8 @@ export default function PermitPlanningForm({
         workDescription: editData.workDescription || "",
         workLocation: editData.workLocation || "",
         zone: editData.zone || "",
-        startDate: editData.startDate ? editData.startDate.split("T")[0] : "",
-        endDate: editData.endDate ? editData.endDate.split("T")[0] : "",
+        startDate: workScheduleWibInput(editData.startDate),
+        endDate: workScheduleWibInput(editData.endDate),
         workShift: ["DAY", "NIGHT"].includes(editData.workShift) ? editData.workShift : "",
         coordinates: normalizeCoordinates(editData.coordinates),
         performingAuthority: editData.performingAuthority || "",
@@ -596,34 +598,7 @@ export default function PermitPlanningForm({
     draftUserRole,
   ]);
 
-  // Auto-set endDate based on work type if not already set
-  useEffect(() => {
-    if (
-      formData.startDate &&
-      formData.workType &&
-      !formData.endDate
-    ) {
-      const startDate = new Date(formData.startDate);
-      let validDays = 7; // default
 
-      // Adjust based on work type
-      if (
-        formData.workType === "HOT_WORK_SPARK" ||
-        formData.workType === "HOT_WORK_FLAME"
-      )
-        validDays = Math.min(validDays, 1);
-      else if (formData.workType === "COLD_WORK_BREAKING")
-        validDays = Math.min(validDays, 1);
-
-      const endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + validDays);
-
-      setFormData((prev) => ({
-        ...prev,
-        endDate: endDate.toISOString().split("T")[0],
-      }));
-    }
-  }, [formData.startDate, formData.workType]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -765,8 +740,8 @@ export default function PermitPlanningForm({
     }
     if (!formData.workDescription)
       newErrors.workDescription = "Work description is required";
-    if (!formData.startDate) newErrors.startDate = "Start date is required";
-    if (!formData.endDate) newErrors.endDate = "End date is required";
+    if (!Number.isFinite(workScheduleWibDate(formData.startDate).getTime())) newErrors.startDate = "Tanggal dan waktu mulai wajib diisi.";
+    if (!Number.isFinite(workScheduleWibDate(formData.endDate).getTime())) newErrors.endDate = "Tanggal dan waktu selesai wajib diisi.";
     if (!userId || userId === "undefined")
       newErrors.userId = "User ID is required. Please login again.";
     if (!formData.performingAuthority)
@@ -794,7 +769,7 @@ export default function PermitPlanningForm({
     if (
       formData.endDate &&
       formData.startDate &&
-      new Date(formData.endDate) <= new Date(formData.startDate)
+      workScheduleWibDate(formData.endDate) <= workScheduleWibDate(formData.startDate)
     ) {
       newErrors.endDate = "End date must be after start date";
     }
@@ -860,8 +835,8 @@ export default function PermitPlanningForm({
         ...formData,
         areaName: selectedArea,
         workLocation: formData.workLocation || formatLocationPath(selectedArea, selectedFacility, selectedDeck),
-        startDate: new Date(formData.startDate).toISOString(),
-        endDate: new Date(formData.endDate).toISOString(),
+        startDate: workScheduleWibDate(formData.startDate).toISOString(),
+        endDate: workScheduleWibDate(formData.endDate).toISOString(),
       };
 
       console.log("Submitting data:", submitData);
@@ -928,7 +903,11 @@ export default function PermitPlanningForm({
       }
 
       const isUserPA = currentUser.role === "PA";
-      if (isPTWCReview) {
+      if (isPTWCReview || editData?.status === "DRAFT") {
+        if (!formData.workShift || !workShiftEnabled) {
+          setErrors({ workShift: "Pilih satu Work Shift yang aktif sebelum mengajukan permit." });
+          return;
+        }
         const saveResponse = await apiFetch(`/api/permit-planning/${permitId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -936,8 +915,8 @@ export default function PermitPlanningForm({
             ...formData,
             areaName: selectedArea,
             workLocation: formData.workLocation || formatLocationPath(selectedArea, selectedFacility, selectedDeck),
-            startDate: new Date(formData.startDate).toISOString(),
-            endDate: new Date(formData.endDate).toISOString(),
+            startDate: workScheduleWibDate(formData.startDate).toISOString(),
+            endDate: workScheduleWibDate(formData.endDate).toISOString(),
           }),
         });
         const saveResult = await saveResponse.json();
@@ -1130,18 +1109,22 @@ export default function PermitPlanningForm({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
           <Input
-            label="Tanggal rencana pekerjaan *"
+            label="Tanggal dan waktu mulai (WIB) *"
             name="startDate"
-            type="date"
+            type="datetime-local"
+            step="0.001"
+            readOnly={isPTWCReview}
             value={formData.startDate}
             onChange={handleChange}
             error={errors.startDate}
             required
           />
           <Input
-            label="Sampai tanggal *"
+            label="Tanggal dan waktu selesai (WIB) *"
             name="endDate"
-            type="date"
+            type="datetime-local"
+            step="0.001"
+            readOnly={isPTWCReview}
             value={formData.endDate}
             onChange={handleChange}
             error={errors.endDate}
@@ -1149,14 +1132,14 @@ export default function PermitPlanningForm({
           />
           <div>
             <label htmlFor="workShift" className="block text-sm font-medium text-quaternary mb-1">
-              Work Shift {workShiftEnabled ? "*" : ""}
+              Work Shift *
             </label>
             <select
               id="workShift"
               name="workShift"
               value={formData.workShift || ""}
               onChange={handleChange}
-              disabled={!workShiftEnabled}
+              disabled={!workShiftEnabled || isPTWCReview}
               required={workShiftEnabled}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary text-sm disabled:bg-gray-100 disabled:text-gray-500"
             >
@@ -1185,7 +1168,7 @@ export default function PermitPlanningForm({
               Durasi pekerjaan
             </label>
             <div className="px-3 py-2 border border-dashed border-gray-300 rounded-md bg-white text-sm text-gray-800 min-h-[42px]">
-              {durationText(formData.startDate, formData.endDate) || "Dihitung dari tanggal"}
+              {durationText(workScheduleWibDate(formData.startDate), workScheduleWibDate(formData.endDate)) || "Dihitung dari jadwal WIB"}
             </div>
           </div>
         </div>

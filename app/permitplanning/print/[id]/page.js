@@ -3,7 +3,8 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import withAuth from '../../../components/withAuth';
 import { apiFetch } from '@/lib/clientApi';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, WORK_SHIFT_LABELS, displayLabel, formatCumulativeProgress, } from '@/lib/permitDisplay';
+import { hasPrintablePermitApproval } from '@/lib/permitLifecycle';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, PROGRESS_LABELS, WORK_SHIFT_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from '@/lib/permitDisplay';
 import {
   CRITICAL_ACTIVITIES,
   GAS_TYPES,
@@ -129,7 +130,7 @@ function PermitPrint({ user }) {
           return;
         }
 
-        const approved = ['FULLY_APPROVED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(result.data.status);
+        const approved = hasPrintablePermitApproval(result.data);
         const canPrint = approved && (
           ['ADMIN', 'PTWC'].includes(user?.role)
           || (user?.role === 'PA' && Number(user.id) === result.data.userId)
@@ -280,7 +281,7 @@ function PermitPrint({ user }) {
             )}
             <table><tbody>
               <tr>
-                <td style={cell}>Tanggal rencana pekerjaan : <Fill value={fmtDate(permit.startDate)} width={72} /></td>
+                <td style={cell}>Jadwal rencana : <b>{formatWibDateTime(permit.startDate)} ? {formatWibDateTime(permit.endDate)}</b></td>
                 <td style={cell}>Durasi pekerjaan : <Fill value={durationText(permit.startDate, permit.endDate)} width={78} /></td>
               </tr>
               <tr>

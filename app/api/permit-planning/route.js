@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { hasExplicitWorkTime, normalizeOtherDocumentEntries } from '@/lib/ptwForm';
 import { badRequest, permitScopeWhere, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
 import { recordStatusHistory } from '@/lib/permitLifecycleService';
 import { runPermitScheduler } from '@/lib/operationalShiftService';
@@ -126,6 +126,9 @@ export async function POST(request) {
 
     const parsedStartDate = new Date(startDate);
     const parsedEndDate = new Date(endDate);
+    if (user.role === 'PA' && (!hasExplicitWorkTime(startDate) || !hasExplicitWorkTime(endDate))) {
+      return badRequest('PA wajib memilih tanggal dan waktu mulai serta selesai.');
+    }
     if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
       return badRequest('Start date and end date must be valid dates');
     }

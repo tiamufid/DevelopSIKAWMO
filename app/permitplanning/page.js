@@ -9,7 +9,9 @@ import PermitOperationalPanel, { getPermitOperationalActions } from '../componen
 import LoadingSpinner from '../components/LoadingSpinner';
 import withAuth from '../components/withAuth';
 import { apiFetch } from '@/lib/clientApi';
-import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, } from '@/lib/permitDisplay';
+import { hasPrintablePermitApproval } from '@/lib/permitLifecycle';
+import { durationText } from '@/lib/ptwForm';
+import { LIFECYCLE_LABELS, OPERATIONAL_LABELS, displayLabel, formatCumulativeProgress, formatWibDateTime } from '@/lib/permitDisplay';
 
 function PermitPlanning({ user }) {
   const [permits, setPermits] = useState([]);
@@ -287,7 +289,7 @@ function PermitPlanning({ user }) {
 
   const canPrintPermit = (permit) => {
     if (!currentUser || !permit) return false;
-    if (!['FULLY_APPROVED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(permit.status)) return false;
+    if (!hasPrintablePermitApproval(permit)) return false;
     if (['ADMIN', 'PTWC'].includes(currentUser.role)) return true;
     return currentUser.role === 'PA'
       && Number(permit.userId) === Number(currentUser.id);
@@ -515,8 +517,8 @@ function PermitPlanning({ user }) {
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        <div>Start: {new Date(permit.startDate).toLocaleDateString()}</div>
-                        <div>End: {new Date(permit.endDate).toLocaleDateString()}</div>
+                        <div>Start: {formatWibDateTime(permit.startDate)}</div>
+                        <div>End: {formatWibDateTime(permit.endDate)}</div>
                        
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -726,19 +728,7 @@ function PermitPlanning({ user }) {
                     <div className="col-span-2">
                       <strong>Duration:</strong>
                       <span className="ml-2 text-gray-700">
-                        {(() => {
-                          const start = new Date(selectedPermit.startDate);
-                          const end = new Date(selectedPermit.endDate);
-                          const diffMs = end - start;
-                          const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-                          const diffHours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-                          
-                          if (diffDays > 0) {
-                            return `${diffDays} day(s) ${diffHours} hour(s)`;
-                          } else {
-                            return `${diffHours} hour(s)`;
-                          }
-                        })()}
+                        {durationText(selectedPermit.startDate, selectedPermit.endDate)}
                       </span>
                     </div>
                   </div>

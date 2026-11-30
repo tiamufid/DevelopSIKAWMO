@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { normalizeOtherDocumentEntries } from '@/lib/ptwForm';
+import { hasExplicitWorkTime, normalizeOtherDocumentEntries } from '@/lib/ptwForm';
 import { resolvePermitWorkShift } from '@/lib/permitWorkShift';
 import { badRequest, canAccessPermit, canDeletePermit, canEditPermit, forbidden, notFound, parseId, requireApiUser, validateCsrf } from '@/lib/apiSecurity';
 
@@ -99,17 +99,22 @@ export async function PUT(request, { params }) {
     } catch (error) {
       return badRequest(error.message);
     }
-    if (['APPROVED', 'ACTIVE'].includes(existingPermit.lifecycleStatus) && workShift !== existingPermit.workShift) {
-      return forbidden('Perubahan shift pada permit yang telah disetujui memerlukan verifikasi atau amendemen yang disetujui.');
-    }
-
     const parsedStartDate = new Date(body.startDate);
     const parsedEndDate = new Date(body.endDate);
+    if (user.role === 'PA' && (!hasExplicitWorkTime(body.startDate) || !hasExplicitWorkTime(body.endDate))) {
+      return badRequest('PA wajib memilih tanggal dan waktu mulai serta selesai.');
+    }
     if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
       return badRequest('Start date and end date must be valid dates');
     }
     if (parsedEndDate <= parsedStartDate) {
       return badRequest('End date must be after start date');
+    }
+    if ((canReviewPARequest || ['PENDING_APPROVAL', 'APPROVED', 'ACTIVE'].includes(existingPermit.lifecycleStatus))
+        && (workShift !== existingPermit.workShift
+          || parsedStartDate.getTime() !== existingPermit.startDate.getTime()
+          || parsedEndDate.getTime() !== existingPermit.endDate.getTime())) {
+      return forbidden('Jadwal dan shift yang telah diajukan hanya dapat diubah melalui alur koreksi atau amendemen yang berwenang.');
     }
     if (body.permitNumber != null && typeof body.permitNumber !== 'string') {
       return badRequest('Permit number must be a string');

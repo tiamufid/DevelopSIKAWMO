@@ -90,7 +90,7 @@ test('shift policy defaults off and enabling requires a policy reference', async
   assert.equal(initial.dayShiftEnabled, false);
   assert.equal(initial.nightShiftEnabled, false);
   await assert.rejects(
-    setOperationalConfiguration(prisma, { actorId: users.ADMIN.id, dayShiftEnabled: true, nightShiftEnabled: true }),
+    setOperationalConfiguration(prisma, { actorId: users.ADMIN.id, dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 60 }),
     (error) => error instanceof OperationalError && error.status === 400
   );
   await setOperationalConfiguration(prisma, {
@@ -100,6 +100,15 @@ test('shift policy defaults off and enabling requires a policy reference', async
     reminderLeadMinutes: 60,
     policyReference: 'Isolated test policy only',
   });
+  await setOperationalConfiguration(prisma, {
+    actorId: users.ADMIN.id, dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 55,
+  });
+  const audit = await prisma.operationalConfigurationAudit.findFirst({ orderBy: { id: 'desc' } });
+  assert.equal(audit.actorId, users.ADMIN.id);
+  assert.equal(audit.previous.reminderLeadMinutes, 60);
+  assert.equal(audit.updated.reminderLeadMinutes, 55);
+  assert.equal(audit.updated.policyReference, 'Isolated test policy only');
+  assert.ok(audit.changedAt instanceof Date);
 });
 
 test('activation, formal opening, duplicate prevention, manual closure, and same-shift reopening', async () => {
@@ -152,6 +161,7 @@ test('activation, formal opening, duplicate prevention, manual closure, and same
   assert.equal(current.currentOperationalSessionId, null);
   const closedSession = await prisma.operationalSession.findUnique({ where: { id: sessions[1].id } });
   assert.equal(closedSession.closureMethod, 'AUTOMATIC_SHIFT_END');
+  assert.equal(closedSession.closedAt.getTime(), wib('2026-11-29T18:00').getTime());
 
   await runOperationalScheduler(prisma, { at: wib('2026-11-30T06:00') });
   current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
@@ -173,10 +183,12 @@ test('night shift remains one record across midnight and automatic closure runs 
   let current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
   assert.equal(current.shiftOperationalStatus, 'OPEN');
   assert.equal(await prisma.operationalShift.count({ where: { permitId: permit.id } }), 1);
-  const closure = await runOperationalScheduler(prisma, { at: wib('2026-11-30T06:00') });
+  const closure = await runOperationalScheduler(prisma, { at: wib('2026-11-30T06:03') });
   current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
   assert.equal(current.shiftOperationalStatus, 'TEMPORARILY_CLOSED', JSON.stringify(closure.openShifts));
   assert.equal(await prisma.operationalSession.count({ where: { shift: { permitId: permit.id } } }), 1);
+  const session = await prisma.operationalSession.findFirst({ where: { shift: { permitId: permit.id } } });
+  assert.equal(session.closedAt.getTime(), wib('2026-11-30T06:00').getTime());
 });
 
 test('scheduler is idempotent and lifecycle expiration permanently closes the open session', async () => {
@@ -184,8 +196,8 @@ test('scheduler is idempotent and lifecycle expiration permanently closes the op
   await runOperationalScheduler(prisma, { at: wib('2026-11-29T06:00') });
   await openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T07:00'), formalPtwRequirementsConfirmed: true });
   const sessionId = (await prisma.permitPlanning.findUnique({ where: { id: permit.id } })).currentOperationalSessionId;
-  const first = await runPermitScheduler(prisma, { at: wib('2026-11-29T12:00') });
-  const second = await runPermitScheduler(prisma, { at: wib('2026-11-29T12:00') });
+  const first = await runPermitScheduler(prisma, { at: wib('2026-11-29T18:03') });
+  const second = await runPermitScheduler(prisma, { at: wib('2026-11-29T18:03') });
   assert.ok(first.lifecycle.expired >= 1);
   assert.equal(second.lifecycle.expired, 0);
   const current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
@@ -196,7 +208,24 @@ test('scheduler is idempotent and lifecycle expiration permanently closes the op
   assert.equal(current.currentOperationalSessionId, null);
   const session = await prisma.operationalSession.findUnique({ where: { id: sessionId } });
   assert.equal(session.closureMethod, 'EXPIRATION');
+  assert.equal(session.closedAt.getTime(), wib('2026-11-29T12:00').getTime());
   assert.equal(await prisma.notification.count({ where: { permitId: permit.id, type: 'PERMIT_EXPIRED' } }), 1);
+});
+
+test('scheduler recovers a missed shift ending before a later expiration', async () => {
+  const expiry = wib('2026-11-29T20:00');
+  const permit = await makeActive({ approvedValidityEnd: expiry, endDate: expiry });
+  await runOperationalScheduler(prisma, { at: wib('2026-11-29T06:00') });
+  const opened = await openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T07:00'), formalPtwRequirementsConfirmed: true });
+  await runPermitScheduler(prisma, { at: wib('2026-11-29T21:00') });
+  const session = await prisma.operationalSession.findUnique({ where: { id: opened.currentOperationalSessionId } });
+  const shift = await prisma.operationalShift.findUnique({ where: { id: opened.currentOperationalShiftId } });
+  const current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
+  assert.equal(session.closureMethod, 'AUTOMATIC_SHIFT_END');
+  assert.equal(session.closedAt.getTime(), wib('2026-11-29T18:00').getTime());
+  assert.equal(shift.closedAt.getTime(), session.closedAt.getTime());
+  assert.equal(current.lifecycleStatus, 'EXPIRED');
+  assert.equal(current.expiredAt.getTime(), expiry.getTime());
 });
 
 test('cumulative progress preserves history and confirmed 100 percent closes everything atomically', async () => {
@@ -295,7 +324,7 @@ test('missed compliance remains recorded and closed shifts reject standard updat
   await runOperationalScheduler(prisma, { at: wib('2026-11-29T06:00') });
   await openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T07:00'), formalPtwRequirementsConfirmed: true });
   const opened = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
-  const reminder = await runOperationalScheduler(prisma, { at: wib('2026-11-29T17:00') });
+  const reminder = await runOperationalScheduler(prisma, { at: wib('2026-11-29T17:05') });
   assert.ok(reminder.compliance.reminders >= 1);
   await runOperationalScheduler(prisma, { at: wib('2026-11-29T18:00') });
   const beforeLate = await prisma.progressCompliance.findUnique({ where: { operationalShiftId: opened.currentOperationalShiftId } });

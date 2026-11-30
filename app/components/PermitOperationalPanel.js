@@ -66,7 +66,7 @@ export function getPermitOperationalActions(permit, user, configuration, at = ne
   if (status === 'AWAITING_OPENING') return [{ mode: 'open', label: 'Open Permit' }];
   if (status === 'AWAITING_REISSUANCE') return [{ mode: 'open', label: 'Re-Issue Permit' }];
   if (status === 'TEMPORARILY_CLOSED' && isSameOperationalShift(permit.currentOperationalShift, window)) {
-    return [...actions, { mode: 'open', label: 'Same-Shift Reopening' }];
+    return [...actions, { mode: 'open', label: 'Reopen Permit' }];
   }
   return actions;
 }
@@ -88,6 +88,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
   const [approvedEnd, setApprovedEnd] = useState('');
   const [verifiedProgress, setVerifiedProgress] = useState('');
   const [showCompletion, setShowCompletion] = useState(false);
+  const [showClose, setShowClose] = useState(false);
   const [showCorrection, setShowCorrection] = useState(false);
   const [correctionOfId, setCorrectionOfId] = useState('');
   const [correctionValue, setCorrectionValue] = useState('0');
@@ -164,9 +165,13 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
   const handleOpen = () => performAction('open', 'open', {
     body: { formalPtwRequirementsConfirmed: openingConfirmed, remarks, expectedStatus: permit.shiftOperationalStatus },
   });
-  const handleClose = () => performAction('close', 'close', {
-    body: { remarks, operationalSessionId: permit.currentOperationalSessionId },
-  });
+  const handleClose = async () => {
+    if (busyAction || !remarks.trim()) return;
+    const result = await performAction('close', 'close', {
+      body: { confirmed: true, remarks, operationalSessionId: permit.currentOperationalSessionId },
+    });
+    if (result) setShowClose(false);
+  };
   const saveProgress = (confirmCompletion = false) => performAction('progress', 'progress', {
     method: 'PATCH',
     body: {
@@ -348,11 +353,11 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
               />
               <button
                 type="button"
-                onClick={handleClose}
+                onClick={() => setShowClose(true)}
                 disabled={!remarks.trim() || Boolean(busyAction)}
                 className="rounded-md bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busyAction === 'close' ? 'Memproses…' : 'Tutup Shift Sementara'}
+                Close Current Shift
               </button>
             </div>
           )}
@@ -466,6 +471,17 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
           </div>
         )}
       </div>}
+
+      <ConfirmModal
+        isOpen={showClose}
+        onClose={() => { if (!busyAction) setShowClose(false); }}
+        onConfirm={handleClose}
+        confirmDisabled={Boolean(busyAction)}
+        title="Konfirmasi Penutupan Shift"
+        message="Sesi saat ini akan ditutup sementara. Progres kumulatif dan riwayat permit tetap tersimpan."
+        confirmText="Close Current Shift"
+        type="warning"
+      />
 
       <ConfirmModal
         isOpen={showCompletion}

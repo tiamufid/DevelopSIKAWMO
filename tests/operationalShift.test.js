@@ -10,8 +10,17 @@ import {
   shiftDateValue,
 } from '../lib/operationalShift.js';
 import { assertPermitWorkShift, resolvePermitWorkShift } from '../lib/permitWorkShift.js';
+import { durationText, workScheduleWibDate, workScheduleWibInput } from '../lib/ptwForm.js';
 
 const wib = (value) => new Date(`${value}:00+07:00`);
+
+test('manual WIB schedule preserves exact times across midnight and calculates duration', () => {
+  const start = workScheduleWibDate('2026-11-29T21:15');
+  const end = workScheduleWibDate('2026-11-30T01:45');
+  assert.equal(start.toISOString(), '2026-11-29T14:15:00.000Z');
+  assert.equal(workScheduleWibInput(end.toISOString()), '2026-11-30T01:45:00');
+  assert.equal(durationText(start, end), '4 jam 30 menit');
+});
 
 test('day and night shift windows use Asia/Jakarta operational dates', () => {
   const day = getShiftWindow('DAY', '2026-11-29');
@@ -62,5 +71,5 @@ test('permit work shift follows company policy without blocking legacy disabled 
   assert.throws(() => resolvePermitWorkShift('NIGHT', dayOnly), /belum diaktifkan/);
   assert.equal(resolvePermitWorkShift('DAY', dayOnly, { required: true }), 'DAY');
   assert.throws(() => assertPermitWorkShift({ workShift: null }, dayOnly), /wajib dipilih/);
-  assert.equal(assertPermitWorkShift({ workShift: null }, disabled), undefined);
+  assert.throws(() => assertPermitWorkShift({ workShift: null }, disabled), /wajib dipilih/);
 });

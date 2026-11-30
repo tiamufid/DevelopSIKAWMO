@@ -210,6 +210,16 @@ model OperationalConfiguration {
   @@map("operational_configuration")
 }
 
+model OperationalConfigurationAudit {
+  id        Int      @id @default(autoincrement())
+  actorId   Int      @map("actor_id")
+  changedAt DateTime @default(now()) @map("changed_at")
+  previous  Json
+  updated   Json
+
+  @@map("operational_configuration_audit")
+}
+
 model OperationalShift {
   id              Int                       @id @default(autoincrement())
   permitId        Int                       @map("permit_id")

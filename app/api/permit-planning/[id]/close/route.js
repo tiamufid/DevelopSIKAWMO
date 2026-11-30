@@ -14,6 +14,7 @@ export async function POST(request, { params }) {
     const permitId = parseId(id);
     if (!permitId) return badRequest('ID permit tidak valid.');
     const body = await request.json();
+    if (body.confirmed !== true) return badRequest('Konfirmasi penutupan shift wajib diberikan.');
     const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : '';
     if (!remarks) return badRequest('Keterangan penutupan sementara wajib diisi.');
     const operationalSessionId = body.operationalSessionId == null ? null : parseId(String(body.operationalSessionId));

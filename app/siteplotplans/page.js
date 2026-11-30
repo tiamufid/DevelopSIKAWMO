@@ -159,16 +159,8 @@ function SitePlotPlans() {
               endDate: permit.endDate,
               approvedValidityStart: permit.approvedValidityStart,
               approvedValidityEnd: permit.approvedValidityEnd,
-              startTime: new Date(permit.startDate).toLocaleDateString("id-ID", {
-                day: "2-digit",
-                month: "2-digit",
-                year: "numeric"
-              }),
-              endTime: new Date(permit.endDate).toLocaleDateString("id-ID", {
-                day: "2-digit",
-                month: "2-digit",
-                year: "numeric"
-              }),
+              startTime: formatWibDateTime(permit.startDate),
+              endTime: formatWibDateTime(permit.endDate),
               performingAuthority: permit.performingAuthority || "N/A",
               zone: permit.zone,
               areaName: permit.areaName || "ORF",

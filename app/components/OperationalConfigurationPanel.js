@@ -92,7 +92,7 @@ export default function OperationalConfigurationPanel({ user, showNotification }
           <p className="mt-1 text-xs text-gray-500">0 menonaktifkan reminder sebelum tenggat.</p>
         </div>
         <div>
-          <label htmlFor="policy-reference" className="mb-1 block text-sm font-medium text-gray-700">Referensi kebijakan perusahaan *</label>
+          <label htmlFor="policy-reference" className="mb-1 block text-sm font-medium text-gray-700">Referensi persetujuan untuk aktivasi shift</label>
           <input
             id="policy-reference"
             value={configuration.policyReference || ''}

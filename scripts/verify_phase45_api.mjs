@@ -208,6 +208,12 @@ try {
     body: { dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 120, policyReference: 'Test policy', combinedShiftEnabled: true },
   });
   verify('configuration rejects enabling the combined shift', response.status, 400);
+  response = await api('/api/operational-config', {
+    session: sessions.ADMIN.cookie, method: 'PATCH',
+    body: { dayShiftEnabled: true, nightShiftEnabled: true, reminderLeadMinutes: 120 },
+  });
+  verify('Admin can save reminder settings without re-entering an existing policy reference', response.status, 200);
+  verify('existing shift approval reference is retained', response.json.data.policyReference, 'Isolated Phase 4-5 test policy');
 
   const now = new Date();
   const currentShift = resolveOperationalShift(now);
@@ -249,8 +255,16 @@ try {
   response = await api('/api/permit-planning', { session: sessions.PA.cookie, method: 'POST', body: paPayload });
   verify('PA creates permit request', response.status, 201);
   const paPermit = response.json.data;
+  verify('PA selects exactly one assigned shift', paPermit.workShift, currentShift.shiftType);
+  verify('PA schedule keeps explicit start time', paPermit.startDate, startDate.toISOString());
+  verify('PA schedule keeps explicit end time', paPermit.endDate, endDate.toISOString());
   response = await api(`/api/permit-planning/${paPermit.id}/submit-to-ptwc`, { session: sessions.PA.cookie, method: 'POST', body: {} });
   verify('PA submits request to PTWC queue', response.status, 200);
+  response = await api(`/api/permit-planning/${paPermit.id}`, {
+    session: sessions.PTWC.cookie, method: 'PUT',
+    body: { ...paPayload, startDate: new Date(startDate.getTime() - 60000).toISOString() },
+  });
+  verify('PTWC cannot change the submitted PA schedule', response.status, 403);
   for (const [label, session] of [['PTWC', sessions.PTWC], ['PTWC2', sessions.PTWC2], ['PTWC3', sessions.PTWC3]]) {
     response = await api('/api/notifications', { session: session.cookie });
     verify(`${label} receives role-wide PTWC approval notification`, response.status, 200);
@@ -389,6 +403,12 @@ try {
     body: { percentage: 10, remarks: 'Unauthorized update' },
   });
   verify('unassigned PTWC cannot report progress', response.status, 403);
+  response = await api(`/api/permit-planning/${permit.id}/progress`, {
+    session: sessions.PA.cookie,
+    method: 'PATCH',
+    body: { percentage: 10, remarks: 'PA is read-only for operations' },
+  });
+  verify('PA cannot write cumulative progress', response.status, 403);
 
   response = await api(`/api/permit-planning/${permit.id}/progress`, {
     session: sessions.PTWC.cookie,
@@ -452,14 +472,20 @@ try {
   response = await api(`/api/permit-planning/${permit.id}/close`, {
     session: sessions.PTWC.cookie,
     method: 'POST',
-    body: { remarks: '' },
+    body: { remarks: 'Closing without confirmation' },
+  });
+  verify('manual closure requires explicit confirmation', response.status, 400);
+  response = await api(`/api/permit-planning/${permit.id}/close`, {
+    session: sessions.PTWC.cookie,
+    method: 'POST',
+    body: { confirmed: true, remarks: '' },
   });
   verify('manual closure requires remarks', response.status, 400);
 
   response = await api(`/api/permit-planning/${permit.id}/close`, {
     session: sessions.PTWC.cookie,
     method: 'POST',
-    body: { remarks: 'Temporary closure for isolated HTTP regression' },
+    body: { confirmed: true, remarks: 'Temporary closure for isolated HTTP regression' },
   });
   verify('manual temporary closure succeeds', response.status, 200);
   verify('manual closure sets Temporarily Closed', response.json.data.shiftOperationalStatus, 'TEMPORARILY_CLOSED');
@@ -480,7 +506,7 @@ try {
   response = await api(`/api/permit-planning/${permit.id}/close`, {
     session: sessions.PTWC.cookie,
     method: 'POST',
-    body: { remarks: 'Temporary closure after assigning a second responsible PTWC' },
+    body: { confirmed: true, remarks: 'Temporary closure after assigning a second responsible PTWC' },
   });
   verify('responsible PTWC closes shared permit', response.status, 200);
   for (const [label, session] of [['PTWC', sessions.PTWC], ['PTWC2', sessions.PTWC2]]) {
