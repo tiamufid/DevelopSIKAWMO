@@ -23,7 +23,6 @@ import {
   submitPermitForApproval,
   submitPermitToPTWC,
   transitionLifecycle,
-  updateWorkProgress,
 } from '../lib/permitLifecycleService.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -230,33 +229,12 @@ test('scheduler expires overdue permits, skips missing validity, and is idempote
   );
 });
 
-test('work progress remains separate and valid PTWC completion closes permanently', async () => {
-  const permit = await makeActive();
+test('previously staged completion can be confirmed without changing planned dates', async () => {
+  const permit = await makeCompletedActive();
   const plannedStart = permit.startDate;
   const plannedEnd = permit.endDate;
 
-  const progress = await updateWorkProgress(prisma, {
-    permitId: permit.id,
-    actorId: users.PTWC.id,
-    workProgress: 'In Progress',
-    progressPercentage: 40,
-  });
-  assert.equal(progress.permit.lifecycleStatus, 'ACTIVE');
-  assert.equal(progress.permit.workProgressStatus, 'IN_PROGRESS');
-  assert.equal(progress.permit.progressPercentage, 40);
-
-  const completed = await updateWorkProgress(prisma, {
-    permitId: permit.id,
-    actorId: users.PTWC.id,
-    workProgress: 'Completed',
-  });
-  assert.equal(completed.permit.workProgressStatus, 'COMPLETED');
-  assert.equal(completed.permit.progressPercentage, 100);
-  assert.equal(completed.permit.lifecycleStatus, 'ACTIVE');
-  assert.equal(completed.permit.completionConfirmedAt, null);
-
   const closed = await confirmPermitCompletion(prisma, { permitId: permit.id, actor: users.PTWC });
-  assert.equal(closed.conflict, false);
   assert.equal(closed.permit.lifecycleStatus, 'CLOSED');
   assert.equal(closed.permit.status, 'CLOSED');
   assert.equal(closed.permit.completionConfirmedBy, users.PTWC.id);
@@ -372,7 +350,6 @@ test('rejection and cancellation are terminal and audit reasons are retained', a
   });
   assert.equal(rejected.permit.lifecycleStatus, 'REJECTED');
   assert.equal(rejected.permit.status, 'REJECTED_BY_AA');
-  assert.equal((await updateWorkProgress(prisma, { permitId: pending.id, actorId: users.ADMIN, workProgress: 'In Progress' })).error, 'NOT_ACTIVE');
 
   const draft = await makePermit();
   const cancelled = await cancelPermit(prisma, { permitId: draft.id, actorId: users.PA.id, expectedStatus: 'DRAFT', reason: 'Request withdrawn' });

@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
 import { apiFetch } from '@/lib/clientApi';
+import { isWithinApprovedValidity } from '@/lib/permitLifecycle';
+import { isSameOperationalShift, isShiftEnabled, resolveOperationalShift } from '@/lib/operationalShift';
 import {
   LIFECYCLE_LABELS,
   OPERATIONAL_LABELS,
@@ -39,7 +41,37 @@ function SectionTitle({ children, action }) {
   );
 }
 
-export default function PermitOperationalPanel({ permit, user, onUpdated, showNotification }) {
+const HISTORY = { mode: 'history', label: 'View History' };
+const TERMINAL = ['CLOSED', 'EXPIRED', 'CANCELLED'];
+
+export function getPermitOperationalActions(permit, user, configuration, at = new Date()) {
+  if (TERMINAL.includes(permit.lifecycleStatus)) return [HISTORY];
+  if (!['APPROVED', 'ACTIVE'].includes(permit.lifecycleStatus)) return [];
+  if (permit.lifecycleVerificationRequired || !permit.workShift) {
+    return user?.role === 'ADMIN' ? [{ mode: 'verify', label: 'Administrative Verification' }] : [];
+  }
+  const status = permit.shiftOperationalStatus;
+  const actions = status === 'TEMPORARILY_CLOSED' ? [HISTORY] : [];
+  const isOwner = user?.role === 'PTWC' && (permit.userId === user.id || permit.ptwcAssignedBy === user.id);
+  if (!isOwner || permit.lifecycleStatus !== 'ACTIVE' || !isWithinApprovedValidity(permit, at)) return actions;
+  if (status === 'OPEN' && permit.currentOperationalSessionId && at < new Date(permit.currentOperationalShift?.scheduledEnd)) {
+    if (permit.progressPercentage === 100 && permit.workProgressStatus === 'COMPLETED') {
+      return [{ mode: 'complete', label: 'Confirm Permanent Closure' }];
+    }
+    return [{ mode: 'progress', label: 'Update Progress' }, { mode: 'close', label: 'Close Current Shift' }];
+  }
+  if (permit.progressPercentage === 100 || permit.workProgressStatus === 'COMPLETED') return actions;
+  const window = resolveOperationalShift(at);
+  if (!isShiftEnabled(configuration, permit.workShift) || window.shiftType !== permit.workShift) return actions;
+  if (status === 'AWAITING_OPENING') return [{ mode: 'open', label: 'Open Permit' }];
+  if (status === 'AWAITING_REISSUANCE') return [{ mode: 'open', label: 'Re-Issue Permit' }];
+  if (status === 'TEMPORARILY_CLOSED' && isSameOperationalShift(permit.currentOperationalShift, window)) {
+    return [...actions, { mode: 'open', label: 'Same-Shift Reopening' }];
+  }
+  return actions;
+}
+
+export default function PermitOperationalPanel({ permit, user, configuration, mode, onUpdated, showNotification }) {
   const [history, setHistory] = useState(null);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [busyAction, setBusyAction] = useState('');
@@ -48,23 +80,26 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
   const [remarks, setRemarks] = useState('');
   const [progressValue, setProgressValue] = useState(String(permit.progressPercentage ?? 0));
   const [progressRemarks, setProgressRemarks] = useState('');
-  const [progressShiftId, setProgressShiftId] = useState('');
+  const [verificationShift, setVerificationShift] = useState(permit.workShift || '');
+  const [recordsReviewed, setRecordsReviewed] = useState(false);
   const [showCompletion, setShowCompletion] = useState(false);
   const [showCorrection, setShowCorrection] = useState(false);
   const [correctionOfId, setCorrectionOfId] = useState('');
   const [correctionValue, setCorrectionValue] = useState('0');
   const [correctionReason, setCorrectionReason] = useState('');
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(mode === 'history');
 
-  const isOwnerPtwc = user?.role === 'PTWC'
-    && (permit.userId === user.id || permit.ptwcAssignedBy === user.id);
-  const operationalPermit = ['DAY', 'NIGHT'].includes(permit.workShift);
-  const canReportProgress = isOwnerPtwc && operationalPermit
-    && ['ACTIVE', 'EXPIRED'].includes(permit.lifecycleStatus)
-    && permit.progressPercentage !== 100
-    && permit.workProgressStatus !== 'COMPLETED';
-  const canComplete = isOwnerPtwc && permit.lifecycleStatus === 'ACTIVE'
-    && permit.progressPercentage === 100 && permit.workProgressStatus === 'COMPLETED';
+  const actions = getPermitOperationalActions(permit, user, configuration);
+  const allows = (key) => (!mode || mode === key) && actions.some((action) => action.mode === key);
+  const canOpen = allows('open');
+  const openLabel = actions.find((action) => action.mode === 'open')?.label;
+  const canReportProgress = allows('progress');
+  const canComplete = allows('complete');
+  const canCorrect = !mode && user?.role === 'ADMIN' && permit.lifecycleStatus === 'ACTIVE'
+    && !permit.lifecycleVerificationRequired && permit.progressPercentage > 0;
+  const percentage = Number(progressValue);
+  const validProgress = progressValue !== '' && Number.isInteger(percentage)
+    && percentage >= (permit.progressPercentage ?? 0) && percentage <= 100 && progressRemarks.trim();
 
   const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
@@ -81,33 +116,21 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
   }, [permit.id]);
 
   useEffect(() => {
-    loadHistory();
-  }, [loadHistory]);
+    if (showHistory || canCorrect) loadHistory();
+  }, [loadHistory, showHistory, canCorrect]);
 
   useEffect(() => {
     setProgressValue(String(permit.progressPercentage ?? 0));
-    setProgressShiftId('');
     setOpeningConfirmed(false);
     setRemarks('');
     setProgressRemarks('');
     setError('');
   }, [permit.id, permit.progressPercentage, permit.lifecycleStatus, permit.shiftOperationalStatus]);
 
-  const openedShifts = useMemo(
-    () => (history?.shifts || []).filter((shift) => shift.openedAt),
-    [history],
-  );
-
-  useEffect(() => {
-    if (!openedShifts.length) return;
-    const current = openedShifts.find((shift) => shift.id === permit.currentOperationalShiftId);
-    setProgressShiftId((selected) => selected || String(current?.id || openedShifts[openedShifts.length - 1].id));
-  }, [openedShifts, permit.currentOperationalShiftId]);
-
-  const handleUpdated = useCallback((updated) => {
+  const handleUpdated = (updated) => {
     if (updated?.id) onUpdated(updated);
-    loadHistory();
-  }, [loadHistory, onUpdated]);
+    if (showHistory || canCorrect) loadHistory();
+  };
 
   const performAction = async (name, pathname, { method = 'POST', body } = {}) => {
     setBusyAction(name);
@@ -120,7 +143,8 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Aksi operasional gagal.');
       const updated = result.data?.permit || result.data;
-      handleUpdated(updated);
+      if (result.data?.cleared !== false) handleUpdated(updated);
+      if (result.data?.blockers?.length) setError(result.data.blockers.join(", "));
       showNotification(result.message || 'Aksi operasional berhasil.', 'success');
       return result;
     } catch (actionError) {
@@ -132,36 +156,38 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
     }
   };
 
-  const openLabel = permit.shiftOperationalStatus === 'TEMPORARILY_CLOSED'
-    ? 'Buka Kembali Shift'
-    : permit.shiftOperationalStatus === 'AWAITING_REISSUANCE'
-      ? 'Terbitkan Ulang PTW'
-      : 'Buka PTW';
-  const canOpen = isOwnerPtwc && operationalPermit && permit.lifecycleStatus === 'ACTIVE'
-    && ['AWAITING_OPENING', 'TEMPORARILY_CLOSED', 'AWAITING_REISSUANCE', 'NOT_OPENED', 'NOT_APPLICABLE'].includes(permit.shiftOperationalStatus);
-
   const handleOpen = () => performAction('open', 'open', {
-    body: { formalPtwRequirementsConfirmed: openingConfirmed, remarks },
+    body: { formalPtwRequirementsConfirmed: openingConfirmed, remarks, expectedStatus: permit.shiftOperationalStatus },
   });
-  const handleClose = () => performAction('close', 'close', { body: { remarks } });
-  const handleProgress = async () => {
-    const result = await performAction('progress', 'progress', {
-      method: 'PATCH',
-      body: {
-        percentage: Number(progressValue),
-        remarks: progressRemarks,
-        operationalShiftId: permit.shiftOperationalStatus === 'OPEN' ? null : Number(progressShiftId),
-      },
-    });
-    if (result) {
-      setProgressRemarks('');
-      if (result.data?.completionRequired) setShowCompletion(true);
-    }
+  const handleClose = () => performAction('close', 'close', {
+    body: { remarks, operationalSessionId: permit.currentOperationalSessionId },
+  });
+  const saveProgress = (confirmCompletion = false) => performAction('progress', 'progress', {
+    method: 'PATCH',
+    body: {
+      percentage,
+      remarks: progressRemarks,
+      confirmCompletion,
+      operationalShiftId: permit.currentOperationalShiftId,
+      operationalSessionId: permit.currentOperationalSessionId,
+    },
+  });
+  const handleProgress = async (event) => {
+    event.preventDefault();
+    if (!validProgress || busyAction) return;
+    if (percentage === 100) setShowCompletion(true);
+    else await saveProgress();
   };
   const handleComplete = async () => {
-    const result = await performAction('complete', 'complete', { body: {} });
+    if (busyAction) return;
+    const result = canComplete
+      ? await performAction('complete', 'complete', { body: { confirmCompletion: true } })
+      : await saveProgress(true);
     if (result) setShowCompletion(false);
   };
+  const handleVerification = () => performAction('verify', 'verify-legacy', {
+    body: { workShift: verificationShift || null, remarks, recordsReviewed },
+  });
   const handleCorrection = async () => {
     const result = await performAction('correction', 'progress-correction', {
       body: { correctionOfId: Number(correctionOfId), percentage: Number(correctionValue), reason: correctionReason },
@@ -182,26 +208,9 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
     setShowCorrection(true);
   };
 
-  if (!operationalPermit) {
-    return (
-      <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
-        <p className="font-medium text-gray-800">Status operasional shift tidak tersedia</p>
-        <p className="mt-1">Permit ini tidak memiliki Work Shift. Alur progress lama tetap digunakan dan data historis tidak dibuat ulang.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-primary/20 bg-primary/[0.03] p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-semibold text-quaternary">Shift &amp; Operational Monitoring</h3>
-          <p className="text-xs text-gray-500">Status operasional tidak menggantikan konfirmasi keselamatan atau isolasi.</p>
-        </div>
-        <button type="button" onClick={loadHistory} className="text-xs font-medium text-primary hover:underline">
-          Refresh riwayat
-        </button>
-      </div>
+      {!mode && <h3 className="font-semibold text-quaternary">Shift &amp; Operational Monitoring</h3>}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-md border border-gray-200 bg-white p-3">
@@ -210,15 +219,15 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Operational</p>
-          <div className="mt-1"><Badge value={permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} /></div>
+          <div className="mt-1"><Badge value={permit.lifecycleVerificationRequired && !TERMINAL.includes(permit.lifecycleStatus) ? null : permit.shiftOperationalStatus} labels={OPERATIONAL_LABELS} /></div>
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
           <p className="text-xs text-gray-500">Work Shift</p>
-          <p className="mt-1 text-sm font-semibold text-gray-800">{WORK_SHIFT_LABELS[permit.workShift]}</p>
+          <p className="mt-1 text-sm font-semibold text-gray-800">{displayLabel(WORK_SHIFT_LABELS, permit.workShift, 'Unassigned')}</p>
         </div>
         <div className="rounded-md border border-gray-200 bg-white p-3">
-          <p className="text-xs text-gray-500">Progress kumulatif</p>
-          <p className="mt-1 text-lg font-bold text-primary">{permit.progressPercentage ?? 0}%</p>
+          <p className="text-xs text-gray-500">Previous Cumulative Progress</p>
+          <p className="mt-1 text-lg font-bold text-primary">{permit.progressPercentage == null ? 'Unrecorded' : `${permit.progressPercentage}%`}</p>
           <p className="text-xs text-gray-500">{displayLabel(PROGRESS_LABELS, permit.workProgressStatus)}</p>
         </div>
       </div>
@@ -231,9 +240,34 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
 
       {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      {(canOpen || permit.shiftOperationalStatus === 'OPEN') && (
+      {allows('verify') && (
+        <div className="space-y-3 rounded-md border border-gray-200 bg-white p-4 text-sm">
+          <p>Masa berlaku disetujui: {formatWibDateTime(permit.approvedValidityStart)} sampai {formatWibDateTime(permit.approvedValidityEnd)}</p>
+          <label className="block">
+            Assigned Work Shift
+            <select value={verificationShift} disabled={Boolean(permit.workShift)} onChange={(event) => setVerificationShift(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2">
+              <option value="">Belum dapat diverifikasi</option>
+              <option value="DAY" disabled={!configuration?.dayShiftEnabled}>Day</option>
+              <option value="NIGHT" disabled={!configuration?.nightShiftEnabled}>Night</option>
+            </select>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={recordsReviewed} onChange={(event) => setRecordsReviewed(event.target.checked)} />
+            Saya telah memeriksa dokumen persetujuan, masa berlaku, penetapan shift, dan riwayat operasi.
+          </label>
+          <label className="block">
+            Catatan verifikasi dan referensi dokumen
+            <textarea rows={3} value={remarks} onChange={(event) => setRemarks(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2" />
+          </label>
+          <button type="button" onClick={handleVerification} disabled={!recordsReviewed || !remarks.trim() || Boolean(busyAction)} className="rounded-md bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50">
+            Simpan Verifikasi
+          </button>
+        </div>
+      )}
+
+      {(canOpen || allows('close')) && (
         <div className="rounded-md border border-gray-200 bg-white p-4">
-          <SectionTitle>{canOpen ? openLabel : 'Shift sedang Open'}</SectionTitle>
+          <SectionTitle>{canOpen ? openLabel : 'Close Current Shift'}</SectionTitle>
           {canOpen ? (
             <div className="mt-3 space-y-3">
               <label className="flex items-start gap-2 text-sm text-gray-700">
@@ -285,16 +319,17 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
       )}
 
       {canReportProgress && (
-        <div className="rounded-md border border-gray-200 bg-white p-4">
-          <SectionTitle>Catat Progress Kumulatif</SectionTitle>
+        <form onSubmit={handleProgress} className="rounded-md border border-gray-200 bg-white p-4">
+          <SectionTitle>Current Cumulative Progress</SectionTitle>
           <div className="mt-3 grid gap-3 sm:grid-cols-[140px_1fr]">
             <div>
               <label htmlFor={`progress-${permit.id}`} className="mb-1 block text-sm font-medium text-gray-700">Progress (%)</label>
               <input
                 id={`progress-${permit.id}`}
                 type="number"
-                min={permit.lifecycleStatus === 'EXPIRED' ? 0 : permit.progressPercentage ?? 0}
-                max={permit.lifecycleStatus === 'EXPIRED' ? 99 : 100}
+                min={permit.progressPercentage ?? 0}
+                max={100}
+                required
                 step={1}
                 value={progressValue}
                 onChange={(event) => setProgressValue(event.target.value)}
@@ -302,7 +337,7 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
               />
             </div>
             <div>
-              <label htmlFor={`progress-remarks-${permit.id}`} className="mb-1 block text-sm font-medium text-gray-700">Keterangan *</label>
+              <label htmlFor={`progress-remarks-${permit.id}`} className="mb-1 block text-sm font-medium text-gray-700">Progress Remarks *</label>
               <textarea
                 id={`progress-remarks-${permit.id}`}
                 rows={2}
@@ -313,34 +348,11 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
               />
             </div>
           </div>
-          {permit.shiftOperationalStatus !== 'OPEN' && (
-            <div className="mt-3">
-              <label htmlFor={`progress-shift-${permit.id}`} className="mb-1 block text-sm font-medium text-gray-700">Shift terlapor</label>
-              <select
-                id={`progress-shift-${permit.id}`}
-                value={progressShiftId}
-                onChange={(event) => setProgressShiftId(event.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm sm:max-w-sm"
-              >
-                <option value="">Pilih operational shift</option>
-                {openedShifts.map((shift) => (
-                  <option key={shift.id} value={shift.id}>
-                    {formatWibDate(shift.shiftDate)} — {shift.shiftType} — {shift.compliance?.status || 'Tanpa compliance'}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-gray-500">Pelaporan terlambat tetap dicatat; rekaman missed tidak dihapus.</p>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleProgress}
-            disabled={!progressRemarks.trim() || (permit.shiftOperationalStatus !== 'OPEN' && !progressShiftId) || Boolean(busyAction)}
-            className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {busyAction === 'progress' ? 'Menyimpan…' : 'Simpan Progress'}
+          <progress aria-label="Current Cumulative Progress" max={100} value={percentage || 0} className="mt-3 w-full accent-primary" />
+          <button type="submit" disabled={!validProgress || Boolean(busyAction)} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {busyAction ? 'Menyimpan...' : 'Save Progress'}
           </button>
-        </div>
+        </form>
       )}
 
       {canComplete && (
@@ -353,17 +365,17 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
         </button>
       )}
 
-      {user?.role === 'ADMIN' && ['ACTIVE', 'EXPIRED'].includes(permit.lifecycleStatus) && (
+      {canCorrect && originalUpdates.length > 0 && (
         <button type="button" onClick={openCorrection} className="text-sm font-medium text-red-700 hover:underline">
           Koreksi Progress Turun (Admin)
         </button>
       )}
 
-      <div>
-        <button type="button" onClick={() => setShowHistory((visible) => !visible)} className="text-sm font-semibold text-primary hover:underline">
+      {(!mode || mode === 'history') && <div>
+        {!mode && <button type="button" onClick={() => setShowHistory((visible) => !visible)} className="text-sm font-semibold text-primary hover:underline">
           {showHistory ? 'Sembunyikan' : 'Lihat'} riwayat shift, progress, dan audit
-        </button>
-        {loadingHistory && <p className="mt-2 text-sm text-gray-500">Memuat riwayat…</p>}
+        </button>}
+        {showHistory && loadingHistory && <p className="mt-2 text-sm text-gray-500">Memuat riwayat…</p>}
         {showHistory && history && (
           <div className="mt-3 max-h-[28rem] space-y-4 overflow-auto rounded-md border border-gray-200 bg-white p-3">
             <div>
@@ -412,11 +424,12 @@ export default function PermitOperationalPanel({ permit, user, onUpdated, showNo
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       <ConfirmModal
         isOpen={showCompletion}
-        onClose={() => setShowCompletion(false)}
+        onClose={() => { if (!busyAction) setShowCompletion(false); }}
+        confirmDisabled={Boolean(busyAction)}
         onConfirm={handleComplete}
         title="Konfirmasi Penutupan Permanen"
         message="Progress 100% akan mengubah permit menjadi Closed, menutup operational status, dan mengakhiri session aktif. Pastikan pekerjaan benar-benar selesai."

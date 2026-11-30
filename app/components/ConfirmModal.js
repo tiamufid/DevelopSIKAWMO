@@ -7,6 +7,7 @@ export default function ConfirmModal({
   title, 
   message, 
   confirmText = 'Confirm',
+  confirmDisabled = false,
   cancelText = 'Cancel',
   type = 'info', // 'info', 'warning', 'danger'
   children 
@@ -96,7 +97,8 @@ export default function ConfirmModal({
             </button>
             <button
               onClick={onConfirm}
-              className={`px-4 py-2 text-sm font-medium text-white ${config.confirmButton} rounded-lg transition-all duration-200 hover:scale-105`}
+              disabled={confirmDisabled}
+              className={`px-4 py-2 text-sm font-medium text-white ${config.confirmButton} rounded-lg transition-all duration-200 hover:scale-105 disabled:opacity-50`}
             >
               {confirmText}
             </button>

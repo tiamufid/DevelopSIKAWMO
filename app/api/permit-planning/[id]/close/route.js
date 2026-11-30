@@ -16,7 +16,9 @@ export async function POST(request, { params }) {
     const body = await request.json();
     const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : '';
     if (!remarks) return badRequest('Keterangan penutupan sementara wajib diisi.');
-    const permit = await closeCurrentShift(prisma, { permitId, actor: auth.user, remarks });
+    const operationalSessionId = body.operationalSessionId == null ? null : parseId(String(body.operationalSessionId));
+    if (body.operationalSessionId != null && !operationalSessionId) return badRequest('Operational session ID tidak valid.');
+    const permit = await closeCurrentShift(prisma, { permitId, actor: auth.user, remarks, operationalSessionId });
     return Response.json({ success: true, message: 'Shift berhasil ditutup sementara.', data: permit });
   } catch (error) {
     if (error instanceof OperationalError) {

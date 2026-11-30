@@ -13,6 +13,8 @@ export async function POST(request, { params }) {
     const { id } = await params;
     const permitId = parseId(id);
     if (!permitId) return badRequest('ID permit tidak valid.');
+    const body = await request.json();
+    if (body.confirmCompletion !== true) return badRequest('Konfirmasi penutupan permanen wajib diberikan.');
     const result = await confirmPermitCompletion(prisma, { permitId, actor: auth.user });
     if (result.error === 'NOT_FOUND') return notFound('Permit tidak ditemukan.');
     if (result.error === 'PERMIT_ACCESS_DENIED') {

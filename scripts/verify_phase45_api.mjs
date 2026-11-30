@@ -492,13 +492,24 @@ try {
     method: 'PATCH',
     body: { percentage: 100, remarks: 'All permitted work completed in isolated test' },
   });
-  verify('100 percent progress is stored', response.status, 200);
-  verify('100 percent requires explicit completion confirmation', response.json.data.completionRequired, true);
-
-  response = await api(`/api/permit-planning/${permit.id}/complete`, { session: sessions.PTWC.cookie, method: 'POST', body: {} });
-  verify('explicit completion closes permit', response.status, 200);
-  verify('completion sets lifecycle Closed', response.json.data.lifecycleStatus, 'CLOSED');
-  verify('completion sets operational Closed', response.json.data.shiftOperationalStatus, 'CLOSED');
+  verify('100 percent requires explicit completion confirmation', response.status, 400);
+  response = await api(`/api/permit-planning/${permit.id}/progress`, {
+    session: sessions.PTWC.cookie,
+    method: 'PATCH',
+    body: { percentage: 100, remarks: 'All permitted work completed in isolated test', confirmCompletion: true },
+  });
+  verify('confirmed progress closes permit in the same request', response.status, 200);
+  verify('completion sets lifecycle Closed', response.json.data.permit.lifecycleStatus, 'CLOSED');
+  verify('completion sets operational Closed', response.json.data.permit.shiftOperationalStatus, 'CLOSED');
+  verify('completion identity is authenticated PTWC', response.json.data.permit.completionConfirmedBy, sessions.PTWC.user.id);
+  response = await api(`/api/permit-planning/${permit.id}/progress`, {
+    session: sessions.PTWC.cookie, method: 'PATCH', body: { percentage: 80, remarks: 'Invalid terminal update' },
+  });
+  verify('closed permit rejects further progress', response.status, 409);
+  response = await api(`/api/permit-planning/${permit.id}/work-progress`, {
+    session: sessions.PTWC.cookie, method: 'PATCH', body: { workProgress: 'Suspend' },
+  });
+  verify('removed legacy mutation route returns 404', response.status, 404);
 
   response = await api('/api/site-plot-visualization', { session: sessions.PTWC.cookie });
   verifyTrue('closed permit is removed from active map', !response.json.data.allPoints.some((item) => item.id === permit.id));
@@ -543,6 +554,52 @@ try {
   response = await api('/api/permit-planning/export', { session: sessions.PTWC.cookie });
   verify('lifecycle-compatible Excel export succeeds after operational flow', response.status, 200);
   verifyTrue('Excel export returns a non-trivial XLSX payload', response.bytes.length > 1000, { bytes: response.bytes.length });
+
+  prisma = new PrismaClient();
+  const legacy = await prisma.permitPlanning.create({
+    data: {
+      permitNumber: `PH45-LEGACY-${suffix}`, userId: sessions.PTWC.user.id,
+      workDescription: 'Legacy verification fixture', workLocation: 'ORF', workType: 'COLD_WORK',
+      startDate, endDate, status: 'ACTIVE', lifecycleStatus: 'ACTIVE',
+      lifecycleVerificationRequired: true, lifecycleVerificationReason: 'MISSING_WORK_SHIFT',
+      aaApprovedBy: sessions.AA.user.id, aaApprovedAt: startDate,
+      scApprovedBy: sessions.SC.user.id, scApprovedAt: startDate,
+      workProgress: 'New Permit', workProgressStatus: 'NEW_PERMIT', progressPercentage: null,
+    },
+  });
+  await prisma.$disconnect();
+  prisma = null;
+  const verificationPath = `/api/permit-planning/${legacy.id}/verify-legacy`;
+  const review = { workShift: currentShift.shiftType, recordsReviewed: true, remarks: 'Reviewed approved shift and signed PTW file' };
+  response = await api(verificationPath, { session: sessions.PTWC.cookie, method: 'POST', body: review });
+  verify('PTWC cannot verify a legacy permit', response.status, 403);
+  response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: { ...review, remarks: '' } });
+  verify('legacy verification requires remarks', response.status, 400);
+  response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: review });
+  verify('legacy review can be recorded with unresolved validity', response.status, 200);
+  verify('missing approved validity blocks verification', response.json.data.cleared, false);
+  verify('blocked review leaves the shift unassigned', response.json.data.permit.workShift, null);
+  prisma = new PrismaClient();
+  await prisma.permitPlanning.update({
+    where: { id: legacy.id },
+    data: { approvedValidityStart: startDate, approvedValidityEnd: endDate },
+  });
+  await prisma.$disconnect();
+  prisma = null;
+  response = await api(`/api/permit-planning/${legacy.id}/open`, {
+    session: sessions.PTWC.cookie, method: 'POST', body: { formalPtwRequirementsConfirmed: true },
+  });
+  verify('verification-required permit cannot be opened', response.status, 409);
+  response = await api(verificationPath, { session: sessions.ADMIN.cookie, method: 'POST', body: review });
+  verify('Admin can verify documented assignment with valid approvals', response.status, 200);
+  verify('verified legacy permit awaits explicit opening', response.json.data.permit.shiftOperationalStatus, 'AWAITING_OPENING');
+  verify('verification preserves unrecorded cumulative progress', response.json.data.permit.progressPercentage, null);
+  response = await api(`/api/permit-planning/${legacy.id}/operational-history`, { session: sessions.ADMIN.cookie });
+  verify('verification creates no historical shifts', response.json.data.shifts.length, 0);
+  verify('verification creates no historical progress', response.json.data.progressUpdates.length, 0);
+  verifyTrue('verification audit preserves remarks and authenticated Admin', response.json.data.statusHistory.some(
+    (entry) => entry.action === 'LEGACY_VERIFICATION_CLEARED' && entry.reason === review.remarks && entry.actorId === sessions.ADMIN.user.id,
+  ));
 
   const firstScheduler = await api('/api/permit-lifecycle/run', { requestOrigin: null, headers: { Authorization: `Bearer ${cronSecret}` } });
   const secondScheduler = await api('/api/permit-lifecycle/run', { requestOrigin: null, headers: { Authorization: `Bearer ${cronSecret}` } });

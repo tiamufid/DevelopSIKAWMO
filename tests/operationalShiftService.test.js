@@ -6,7 +6,6 @@ import { after, before, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import { confirmPermitCompletion } from '../lib/permitLifecycleService.js';
 import { correctPermitProgress, recordPermitProgress } from '../lib/permitProgressService.js';
 import {
   OperationalError,
@@ -210,7 +209,7 @@ test('cumulative progress preserves history and confirmed 100 percent closes eve
     remarks: 'Initial work segment completed',
     at: wib('2026-11-29T08:00'),
   });
-  assert.equal(first.completionRequired, false);
+  assert.equal(first.permit.workProgressStatus, 'IN_PROGRESS');
   assert.equal(first.compliance.status, 'ON_TIME');
   await recordPermitProgress(prisma, {
     permitId: permit.id,
@@ -223,17 +222,28 @@ test('cumulative progress preserves history and confirmed 100 percent closes eve
     recordPermitProgress(prisma, { permitId: permit.id, actor: users.PTWC, percentage: 35, remarks: 'Invalid decrease', at: wib('2026-11-29T09:30') }),
     (error) => error.message.includes('Admin correction')
   );
-  const completed = await recordPermitProgress(prisma, {
+  await closeCurrentShift(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T10:00'), remarks: 'End of work for this shift' });
+  await runOperationalScheduler(prisma, { at: wib('2026-11-30T06:00') });
+  const awaiting = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
+  assert.equal(awaiting.shiftOperationalStatus, 'AWAITING_REISSUANCE');
+  const reopened = await openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-30T07:00'), formalPtwRequirementsConfirmed: true });
+  assert.equal(reopened.progressPercentage, 40);
+  const sessionId = reopened.currentOperationalSessionId;
+  const progress = {
     permitId: permit.id,
     actor: users.PTWC,
-    percentage: 100,
-    remarks: 'All permitted work completed',
-    at: wib('2026-11-29T10:00'),
-  });
-  assert.equal(completed.completionRequired, true);
-  const sessionId = completed.permit.currentOperationalSessionId;
-  const result = await confirmPermitCompletion(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T10:01') });
-  assert.equal(result.conflict, false);
+    remarks: 'Work verified in current shift',
+    at: wib('2026-11-30T08:00'),
+  };
+  await recordPermitProgress(prisma, { ...progress, percentage: 75 });
+  await assert.rejects(recordPermitProgress(prisma, { ...progress, percentage: 100 }), { status: 400 });
+  const beforeConfirmation = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
+  assert.equal(beforeConfirmation.progressPercentage, 75);
+  assert.equal(beforeConfirmation.lifecycleStatus, 'ACTIVE');
+  const completed = await recordPermitProgress(prisma, { ...progress, percentage: 100, confirmCompletion: true });
+  assert.equal(completed.permit.lifecycleStatus, 'CLOSED');
+  await assert.rejects(recordPermitProgress(prisma, { ...progress, percentage: 100, confirmCompletion: true }), { status: 409 });
+  await assert.rejects(openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: progress.at, formalPtwRequirementsConfirmed: true }), { status: 409 });
   const current = await prisma.permitPlanning.findUnique({ where: { id: permit.id } });
   assert.equal(current.lifecycleStatus, 'CLOSED');
   assert.equal(current.shiftOperationalStatus, 'CLOSED');
@@ -241,7 +251,10 @@ test('cumulative progress preserves history and confirmed 100 percent closes eve
   assert.equal(current.currentOperationalSessionId, null);
   const session = await prisma.operationalSession.findUnique({ where: { id: sessionId } });
   assert.equal(session.closureMethod, 'PERMANENT_COMPLETION');
-  assert.equal(await prisma.progressUpdate.count({ where: { permitId: permit.id } }), 3);
+  assert.equal(session.closingProgress, 100);
+  assert.equal(current.completionConfirmedBy, users.PTWC.id);
+  assert.equal(current.completionConfirmedAt.getTime(), progress.at.getTime());
+  assert.equal(await prisma.progressUpdate.count({ where: { permitId: permit.id } }), 4);
 });
 
 test('Admin downward correction retains the original update and separate audit', async () => {
@@ -276,7 +289,7 @@ test('Admin downward correction retains the original update and separate audit',
   assert.equal(audit.actorId, users.ADMIN.id);
 });
 
-test('missed compliance remains recorded when progress is reported late', async () => {
+test('missed compliance remains recorded and closed shifts reject standard updates', async () => {
   const permit = await makeActive();
   await runOperationalScheduler(prisma, { at: wib('2026-11-29T06:00') });
   await openPermit(prisma, { permitId: permit.id, actor: users.PTWC, at: wib('2026-11-29T07:00'), formalPtwRequirementsConfirmed: true });
@@ -286,17 +299,14 @@ test('missed compliance remains recorded when progress is reported late', async 
   await runOperationalScheduler(prisma, { at: wib('2026-11-29T18:00') });
   const beforeLate = await prisma.progressCompliance.findUnique({ where: { operationalShiftId: opened.currentOperationalShiftId } });
   assert.equal(beforeLate.status, 'MISSED');
-  const late = await recordPermitProgress(prisma, {
+  await assert.rejects(recordPermitProgress(prisma, {
     permitId: permit.id,
     actor: users.PTWC,
     percentage: 30,
     remarks: 'Late report for completed shift',
     operationalShiftId: opened.currentOperationalShiftId,
     at: wib('2026-11-29T18:30'),
-  });
-  assert.equal(late.late, true);
-  assert.equal(late.compliance.status, 'MISSED');
-  assert.equal(late.compliance.lateProgressUpdateId, late.update.id);
-  assert.equal(late.compliance.missedAt.getTime(), beforeLate.missedAt.getTime());
+  }), { status: 409 });
+  assert.equal(await prisma.progressUpdate.count({ where: { permitId: permit.id } }), 0);
   assert.equal(await prisma.notification.count({ where: { permitId: permit.id, type: 'MISSING_PROGRESS_UPDATE' } }), 1);
 });

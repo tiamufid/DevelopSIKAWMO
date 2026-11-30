@@ -99,6 +99,9 @@ export async function PUT(request, { params }) {
     } catch (error) {
       return badRequest(error.message);
     }
+    if (['APPROVED', 'ACTIVE'].includes(existingPermit.lifecycleStatus) && workShift !== existingPermit.workShift) {
+      return forbidden('Perubahan shift pada permit yang telah disetujui memerlukan verifikasi atau amendemen yang disetujui.');
+    }
 
     const parsedStartDate = new Date(body.startDate);
     const parsedEndDate = new Date(body.endDate);
@@ -217,6 +220,7 @@ export async function PUT(request, { params }) {
         id: permitId,
         status: existingPermit.status,
         lifecycleStatus: existingPermit.lifecycleStatus,
+        workShift: existingPermit.workShift,
         workProgress: { not: 'Completed' },
       },
       data: {

@@ -143,13 +143,11 @@ response = await api(`/api/permit-planning/${currentPermit.id}`, { session: sess
 verify('activated permit is Active', response.json.data.lifecycleStatus, 'ACTIVE');
 verifyTrue('activation timestamp is recorded', Boolean(response.json.data.activatedAt));
 
-response = await api(`/api/permit-planning/${currentPermit.id}/work-progress`, { session: sessions.PTWC.cookie, method: 'PATCH', body: { workProgress: 'In Progress', progressPercentage: 60 } });
-verify('Active permit accepts work progress', response.status, 200);
-verify('work progress remains separate from lifecycle', response.json.data.lifecycleStatus, 'ACTIVE');
-verify('cumulative progress percentage is stored', response.json.data.progressPercentage, 60);
+response = await api(`/api/permit-planning/${currentPermit.id}/progress`, { session: sessions.PTWC.cookie, method: 'PATCH', body: { percentage: 60, remarks: 'Attempt before operational opening' } });
+verify('Active lifecycle alone does not authorize progress', response.status, 409);
 response = await api(`/api/permit-planning/${currentPermit.id}/status-history?category=WORK_PROGRESS`, { session: sessions.PTWC.cookie });
 verify('work progress history is available', response.status, 200);
-verifyTrue('work progress history records percentage', response.json.data.some((entry) => entry.toStatus === 'IN_PROGRESS' && entry.details.includes('60')));
+verifyTrue('rejected progress does not create a history entry', !response.json.data.some((entry) => entry.newProgress === 60));
 
 const expiredStart = new Date(Date.now() - 4 * 60 * 60 * 1000);
 const expiredEnd = new Date(Date.now() - 60 * 60 * 1000);
@@ -169,8 +167,8 @@ response = await api(`/api/permit-planning/${expiredPermit.id}`, { session: sess
 verify('terminal permit cannot be edited', response.status, 403);
 response = await api(`/api/permit-planning/${expiredPermit.id}/delete`, { session: sessions.PTWC.cookie, method: 'DELETE' });
 verify('terminal permit cannot be deleted', response.status, 403);
-response = await api(`/api/permit-planning/${expiredPermit.id}/work-progress`, { session: sessions.PTWC.cookie, method: 'PATCH', body: { workProgress: 'In Progress' } });
-verify('terminal permit cannot change work progress', response.status, 403);
+response = await api(`/api/permit-planning/${expiredPermit.id}/progress`, { session: sessions.PTWC.cookie, method: 'PATCH', body: { percentage: 30, remarks: 'Attempt on expired permit' } });
+verify('terminal permit cannot change work progress', response.status, 409);
 response = await api(`/api/permit-planning/${expiredPermit.id}/status-history?category=LIFECYCLE`, { session: sessions.ADMIN.cookie });
 verify('ADMIN can audit terminal lifecycle', response.status, 200);
 const expiryHistory = response.json.data.filter((entry) => entry.toStatus === 'EXPIRED');

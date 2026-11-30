@@ -23,9 +23,11 @@ export async function GET(request) {
     if (zone) where.zone = zone;
     if (area && area !== 'all') where.areaName = area;
     
-    const permits = await prisma.permitPlanning.findMany({
+    const [permits, operationalConfiguration] = await Promise.all([
+      prisma.permitPlanning.findMany({
       where: Object.keys(where).length > 0 ? where : undefined,
       include: {
+        currentOperationalShift: { select: { shiftDate: true, shiftType: true, scheduledEnd: true } },
         user: {
           select: {
             id: true,
@@ -57,11 +59,17 @@ export async function GET(request) {
         }
       },
       orderBy: { createdAt: 'desc' }
-    });
+      }),
+      prisma.operationalConfiguration.findUnique({
+        where: { id: 1 },
+        select: { dayShiftEnabled: true, nightShiftEnabled: true },
+      }),
+    ]);
     
     return Response.json({
       success: true,
-      data: permits
+      data: permits,
+      operationalConfiguration,
     });
   } catch (error) {
     console.error('Error fetching permit planning:', error);

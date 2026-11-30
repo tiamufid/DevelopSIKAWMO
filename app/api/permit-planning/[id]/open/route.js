@@ -21,6 +21,7 @@ export async function POST(request, { params }) {
       permitId,
       actor: auth.user,
       formalPtwRequirementsConfirmed: true,
+      expectedStatus: body.expectedStatus,
       remarks: typeof body.remarks === 'string' ? body.remarks : '',
     });
     return Response.json({ success: true, message: 'Permit berhasil dibuka.', data: permit });
