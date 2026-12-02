@@ -122,6 +122,8 @@ import Button from "./Button";
 import SitePlotVisualization from "./SitePlotVisualization";
 import NotificationToast from "./NotificationToast";
 import { apiFetch } from "@/lib/clientApi";
+import { isShiftEnabled } from "@/lib/operationalShift";
+import useWorkShiftConfiguration from "./useWorkShiftConfiguration";
 import {
   AREA_HIERARCHY,
   getAreaList,
@@ -233,8 +235,6 @@ export default function PermitPlanningForm({
   showNotification,
 }) {
   const [formData, setFormData] = useState(createEmptyFormData);
-  const [operationalConfiguration, setOperationalConfiguration] = useState(null);
-  const [shiftLoadError, setShiftLoadError] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
@@ -248,20 +248,12 @@ export default function PermitPlanningForm({
   const draftKey = draftUserId && draftUserRole
     ? `sikawmo:permit-draft:v${PERMIT_DRAFT_VERSION}:${draftUserId}:${draftUserRole}`
     : null;
-  const workShiftEnabled = operationalConfiguration?.dayShiftEnabled === true
-    || operationalConfiguration?.nightShiftEnabled === true;
-
-  useEffect(() => {
-    let active = true;
-    apiFetch('/api/operational-config', { cache: 'no-store' })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error('Shift configuration unavailable');
-        if (active) setOperationalConfiguration(result.data);
-      })
-      .catch(() => { if (active) setShiftLoadError(true); });
-    return () => { active = false; };
-  }, []);
+  const {
+    configuration: operationalConfiguration,
+    options: workShiftOptions,
+    hasEnabledShift: workShiftEnabled,
+    error: shiftLoadError,
+  } = useWorkShiftConfiguration();
 
   useEffect(() => {
     if (currentUser?.role === "PA" && !formData.performingAuthority && !editData) {
@@ -741,10 +733,8 @@ export default function PermitPlanningForm({
     if (workShiftEnabled) {
       if (!["DAY", "NIGHT"].includes(formData.workShift)) {
         newErrors.workShift = "Work Shift wajib dipilih sesuai kebijakan perusahaan.";
-      } else if (formData.workShift === "DAY" && !operationalConfiguration.dayShiftEnabled) {
-        newErrors.workShift = "Day Shift sedang nonaktif. Pilih shift yang tersedia.";
-      } else if (formData.workShift === "NIGHT" && !operationalConfiguration.nightShiftEnabled) {
-        newErrors.workShift = "Night Shift sedang nonaktif. Pilih shift yang tersedia.";
+      } else if (!isShiftEnabled(operationalConfiguration, formData.workShift)) {
+        newErrors.workShift = "Work Shift tersebut sedang nonaktif. Pilih shift yang tersedia.";
       }
     }
 
@@ -1130,21 +1120,13 @@ export default function PermitPlanningForm({
               required={workShiftEnabled}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary text-sm disabled:bg-gray-100 disabled:text-gray-500"
             >
-              <option value="">
-                {workShiftEnabled ? "Pilih work shift" : shiftLoadError ? "Konfigurasi shift gagal dimuat" : operationalConfiguration ? "Kebijakan shift belum diaktifkan" : "Memuat konfigurasi shift?"}
-              </option>
-              {operationalConfiguration?.dayShiftEnabled && (
-                <option value="DAY">Day — 06:00–18:00 WIB</option>
-              )}
-              {operationalConfiguration?.nightShiftEnabled && (
-                <option value="NIGHT">Night — 18:00–06:00 WIB (hari berikutnya)</option>
-              )}
-              {formData.workShift && !operationalConfiguration?.[formData.workShift === "DAY" ? "dayShiftEnabled" : "nightShiftEnabled"] && (
-                <option value={formData.workShift}>
-                  {formData.workShift === "DAY" ? "Day" : "Night"} — shift lama dipertahankan
-                </option>
-              )}
+              <option value="">Belum dapat diverifikasi</option>
+              {workShiftOptions.map(({ value, label, disabled }) => (
+                <option key={value} value={value} disabled={disabled}>{label}</option>
+              ))}
             </select>
+            {shiftLoadError && <p role="alert" className="mt-1 text-sm text-red-500">Konfigurasi shift gagal dimuat.</p>}
+            {!operationalConfiguration && !shiftLoadError && <p role="status" className="mt-1 text-sm text-gray-500">Memuat konfigurasi shift…</p>}
             {errors.workShift && <p className="text-red-500 text-sm mt-1">{errors.workShift}</p>}
             <p className="text-xs text-gray-500 mt-1">
               Shift menjadi bagian dari konfigurasi permit yang disetujui. Perubahan setelah approval memerlukan amendemen dan persetujuan ulang.

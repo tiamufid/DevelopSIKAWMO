@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
+import useWorkShiftConfiguration from './useWorkShiftConfiguration';
 import { apiFetch } from '@/lib/clientApi';
 import { isWithinApprovedValidity, needsOperationalVerification } from '@/lib/permitLifecycle';
 import { isSameOperationalShift, isShiftEnabled, resolveOperationalShift } from '@/lib/operationalShift';
@@ -98,6 +99,12 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
 
   const actions = getPermitOperationalActions(permit, user, configuration);
   const allows = (key) => (!mode || mode === key) && actions.some((action) => action.mode === key);
+  const canVerify = allows('verify');
+  const {
+    configuration: verificationConfiguration,
+    options: verificationShiftOptions,
+    error: verificationConfigurationError,
+  } = useWorkShiftConfiguration(canVerify);
   const canOpen = allows('open');
   const openLabel = actions.find((action) => action.mode === 'open')?.label;
   const canReportProgress = allows('progress');
@@ -261,7 +268,7 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
 
       {error && <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      {allows('verify') && (
+      {canVerify && (
         <div className="space-y-3 rounded-md border border-gray-200 bg-white p-4 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
@@ -279,12 +286,15 @@ export default function PermitOperationalPanel({ permit, user, configuration, mo
           </div>
           <label className="block">
             Assigned Work Shift
-            <select value={verificationShift} disabled={Boolean(permit.workShift)} onChange={(event) => setVerificationShift(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2">
+            <select value={verificationShift} disabled={Boolean(permit.workShift) || !verificationConfiguration} onChange={(event) => setVerificationShift(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 p-2">
               <option value="">Belum dapat diverifikasi</option>
-              <option value="DAY" disabled={!configuration?.dayShiftEnabled}>Day</option>
-              <option value="NIGHT" disabled={!configuration?.nightShiftEnabled}>Night</option>
+              {verificationShiftOptions.map(({ value, label, disabled }) => (
+                <option key={value} value={value} disabled={disabled}>{label}</option>
+              ))}
             </select>
           </label>
+          {verificationConfigurationError && <p role="alert" className="text-red-700">Konfigurasi shift gagal dimuat.</p>}
+          {!verificationConfiguration && !verificationConfigurationError && <p role="status">Memuat konfigurasi shift…</p>}
           {permit.progressPercentage == null && (
             <label className="block">
               Progres kumulatif yang tercatat (%)
